@@ -31,27 +31,34 @@ from . import quality as Q
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
             "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc"]
 
-# CONSENSUS (parallel poll, 2026-11-25): RRF fusion across the six orthogonal
-# computed evidence axes. Scoring only — the pool is untouched, so U_recall
-# is intact by construction (fusion, never veto). Members exclude phonebook
-# spectra (lib/bin/frag), dead fp, legacy fusions (z/rrf/...) and the lgbm
-# hand-set blends (their inputs are already members — no double count).
+# CONSENSUS (parallel poll, 2026-11-25, weighted 2026-12-02): weighted RRF
+# across the six orthogonal computed evidence axes. Scoring only — the pool
+# is untouched, so U_recall is intact by construction (fusion, never veto).
+# Members exclude phonebook spectra (lib/bin/frag), dead fp, legacy fusions
+# (z/rrf/...) and the lgbm hand-set blends (their inputs are already members
+# — no double count). Weights from -t2c50 bench (cleav .4418 / analog .1696 /
+# mass .1019 / gate .0548 / entw .0548 / stein .0154): cleav+analog lead,
+# tail members down-weighted so 4 noisy votes cannot outvote cleav 4:1.
+# Unweighted RRF scored cons=0.0747 vs cleav=.4418 on the same n=50.
 CONS_MEMBERS = ["mass", "gate", "cleav", "entw", "stein", "analog"]
+CONS_WEIGHTS = {"cleav": 4.0, "analog": 2.0, "mass": 1.0,
+                "gate": 0.5, "entw": 0.5, "stein": 0.25}
 
 
 def consensus_list(ranked_by_variant):
-    """RRF across member ranked lists. Same 1/(60+rank) rule as the
-    per-attempt fuse. Pure, testable. Empty/missing members contribute
-    nothing; output capped at 25."""
+    """Weighted RRF across member ranked lists. Same 1/(60+rank) rule as the
+    per-attempt fuse, times per-member weight. Pure, testable.
+    Empty/missing members contribute nothing; output capped at 25."""
     sc = {}
     for v in CONS_MEMBERS:
+        w = float(CONS_WEIGHTS.get(v, 1.0))
         lst = (ranked_by_variant or {}).get(v) or []
         seen = set()
         for i, k in enumerate(lst):
             if i >= 25 or not k or k in seen:
                 continue
             seen.add(k)
-            sc[k] = sc.get(k, 0.0) + 1.0 / (60.0 + (i + 1))
+            sc[k] = sc.get(k, 0.0) + w / (60.0 + (i + 1))
     return sorted(sc, key=lambda k: -sc[k])[:25]
 
 # BET-EVOLVE genome defaults (replication queue #3): neutral = legacy behavior
@@ -848,7 +855,9 @@ def main() -> None:
     ap.add_argument("--mass-replace", type=int, default=0,
                     help="1 = v8 rank-1-by-mass replace at assemble (engine follow-up; helper stub-green)")
     ap.add_argument("--recall-topk", type=float, default=0.0,
-                    help="0 = off; else engine echoes first-K funnel pool keys for recall scoring")
+                    help="0 = off; else engine echoes first-K funnel pool keys for recall scoring (suffix rider 'recall<N>' also sets this; explicit flag wins)")
+    ap.add_argument("--arm", default="blind", choices=["blind", "t2", "pb"],
+                    help="validation arm, EXPLICIT (M471: replaces magic -t2/-pb suffix parsing). blind = strict strip (default); t2 = true-class2 (class2 only); pb = phonebook (lift key-exclusion). Legacy suffix -t2/-pb still honored ONLY when --arm=blind, and logs a LEGACY warning.")
     ap.add_argument("--funnel-off", type=int, default=0,
                     help="1 = disable Jaccard prefilter (I6 A/B: donor-retention question)")
     ap.add_argument("--loss-gate", type=int, default=0,
@@ -882,6 +891,16 @@ def main() -> None:
         a.pool_check = 1  # input-cap: workflow_dispatch allows max 25 inputs; bench flag rides the suffix
     if "-dump" in (a.out_suffix or ""):
         a.dump_scores = 1  # LightGBM pairs ride the suffix (no new workflow inputs, M235)
+    # recall-topk rides the suffix too (M471 25-input cap: 'recall<N>' in
+    # suffix sets K; explicit --recall-topk flag wins when nonzero).
+    if not float(getattr(a, "recall_topk", 0.0) or 0.0):
+        import re as _re
+        _m = _re.search(r"recall(\d+(?:\.\d+)?)", str(a.out_suffix or ""))
+        if _m:
+            try:
+                a.recall_topk = float(_m.group(1))
+            except Exception:
+                pass
     # 25-input cap: Q3b/Q7 flags ride the suffix (no new workflow inputs, M235).
     if "molrrf" in (a.out_suffix or ""):
         try:
@@ -957,12 +976,30 @@ def main() -> None:
         except Exception:
             pass
     pool = V.query_pool(T).tolist()
-    # PHONEBOOK-ARM (-pb in suffix): lift key-exclusion for this run only —
-    # same queries (RNG untouched), full library. Default keeps the strip.
-    _pb = "-pb" in str(getattr(a, "out_suffix", "") or "")
-    # TRUE-CLASS2 (-t2 in suffix, class2 only): strip holds on rows, held
-    # keys preload metadata-only (M254; slim path refused fail-fast below).
-    _t2 = "-t2" in str(getattr(a, "out_suffix", "") or "")
+    # ARM RESOLUTION (M471: explicit --arm wins; magic suffix is legacy-only).
+    # --arm=blind (default) + suffix -pb/-t2 = legacy path, LOUD warning.
+    # --arm=t2/pb ignores the suffix for arm purposes (fail loud on misuse).
+    _arm = str(getattr(a, "arm", "blind") or "blind")
+    _sfx = str(getattr(a, "out_suffix", "") or "")
+    _legacy_pb = "-pb" in _sfx
+    _legacy_t2 = "-t2" in _sfx
+    if _arm == "pb":
+        _pb, _t2 = True, False
+    elif _arm == "t2":
+        _pb, _t2 = False, True
+    else:
+        _pb, _t2 = _legacy_pb, _legacy_t2
+        if _legacy_pb or _legacy_t2:
+            print("ARM-LEGACY-WARN suffix=" + _sfx + " implies arm="
+                  + ("pb" if _legacy_pb else "t2")
+                  + " but --arm=blind; honoring suffix this run — "
+                  + "pass --arm explicitly next time", flush=True)
+    if _arm == "t2" and a.mask != "class2":
+        raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ")")
+    if _pb and _t2:
+        raise SystemExit("ARM-MISUSE: -pb and -t2 are exclusive arms (overlap vs true-novelty)")
+    print("ARM-RESOLVED arm=" + _arm + " pb=" + str(bool(_pb)) + " t2=" + str(bool(_t2))
+          + " suffix=" + _sfx, flush=True)
     # LGBM pairs (-dump in suffix): engine emits per-cand channel scores,
     # collected per query for OOF ranker training. Additive, probe-neutral.
     _dump = "-dump" in str(getattr(a, "out_suffix", "") or "") or bool(getattr(a, "dump_scores", 0))
