@@ -86,7 +86,7 @@ def test_kernel_top_level_minimal():
         bad = {m for m in third if m not in ALLOWED_TOP and not m.startswith("_")}
         # relative `from . import x` lines show up as "."-ish tokens; ignore
         bad = {m for m in bad if not m.startswith(".") and m != "from"}
-        assert not bad, f"{rel} adds third-party top-level imports {bad} — vendor the sliver, don't ship the wheel"
+        assert not bad, "%s adds third-party top-level imports %r -- vendor the sliver, don't ship the wheel" % (rel, sorted(bad))
 
 
 def test_no_banned_wheels_in_run_path():
@@ -100,7 +100,8 @@ def test_no_banned_wheels_in_run_path():
             src = f.read()
         for pat in pats:
             m = re.search(pat, src, re.M)
-            assert not m, f"{rel} references banned wheel ({m.group(0).strip()}) — train/CI-only, never in the kernel bundle"
+            assert not m, "%s references banned wheel (%s) -- train/CI-only, never in the kernel bundle" % (
+                rel, m.group(0).strip() if m else "?")
 
 
 def test_pyarrow_quarantined_to_b1():
