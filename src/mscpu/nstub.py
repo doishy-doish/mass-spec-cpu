@@ -20,7 +20,7 @@ def parse_stub_flags(suffix):
     m = re.search(r"libtau(\d{2})", s)
     if m:
         try:
-            flags["lib_tau"] = int(m.group(1)) / 100.0
+            flags["lib_tau"] = int(m.group(1)) / 10.0
         except ValueError:
             pass
     if "prunefull" in s:
