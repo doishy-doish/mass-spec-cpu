@@ -1132,10 +1132,12 @@ def main() -> None:
     # (specs=[], neutral+SMILES kept) — strip holds on rows, tin stays 0.
     # M254: slim path fills spectra for any touched key (ensure_key), which
     # would leak held spectra — refuse fail-fast, never run leaky.
-    # B1 (M1259): t2/sub ride every path now. Held keys preload as metadata-only
+    # B1 (M1259): t2 rides every path now. Held keys preload as metadata-only
     # candidates (specs=[], neutral+SMILES kept); the engine held-set refuses
     # ensure_key fills, so slim matches parquet (absent rows = absent spectra).
     # erun+slim stays refused (engine-owned store cannot stage metadata-only yet — owed v2).
+    # M1266: sub stages NO metadata — novelty contract (truth undiscoverable);
+    # metadata truth is mass-rankable, which broke the class3 mrr==0 gate.
     _erun_slim = bool(a.erun and S is not None)
     if _t2 and a.mask == "class2":
         if _erun_slim:
@@ -1144,7 +1146,6 @@ def main() -> None:
     if _arm == "sub" and a.mask == "class3":
         if _erun_slim:
             raise SystemExit("sub arm refused on erun+slim (metadata-only staging owed) — erun=0 or parquet path")
-        V.with_metadata_keys(lib_by_key, _held)
     # SNAKE-DRAFT: balance shards by ppm pool size (slowest shard = fleet wall)
     if a.shards > 1 and len(queries) > 1:
         qcosts = []
