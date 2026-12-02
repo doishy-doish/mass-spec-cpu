@@ -1367,6 +1367,9 @@ def main() -> None:
     # key-only per-query messages. Streamed chunk-by-chunk (M207).
     print("preload build union=" + str(len(union)) + " lib_keys=" + str(len(lib_by_key)), flush=True)
     _SE["erun"] = bool(a.erun and S is not None)
+    _SE["ownkey_strip"] = bool(a.mask == "class2" and not _pb and not _t2
+                               and str(getattr(a, "arm", "blind") or "blind") == "blind")
+    print("ownkey-strip=" + str(_SE["ownkey_strip"]), flush=True)
     global _ENGINE_REF
     _held_send = [str(k) for k in _held] if (_t2 or str(getattr(a, "arm", "blind") or "blind") == "sub") else []
     engine = _Engine(a.rust_bin, a.qpeak, a.qloss, fusion,
@@ -1488,6 +1491,18 @@ def main() -> None:
         if sel is None:
             continue
         # Q7 TTA: self + neighbor-adduct qnms, RRF-fused per variant.
+        # OWN-KEY HONESTY (M1260/M1261): strip-blind class2 only. The query own key
+        # must not ride as a candidate — erun store / slim ensure_key would fill
+        # its spectra and lib self-matches at 1.0 (tin==0 is blind to it).
+        # pb/t2/sub/cross keep candidacy (overlap-by-design / metadata-only /
+        # unaudited — untouched). Non-erun paths unaffected (absent keys skip).
+        if _SE.get("ownkey_strip"):
+            _own = str((_SE.get("qkey") or {}).get(int(sel[1]), ""))
+            if _own:
+                _sl = list(sel)
+                _sl[3] = [k for k in _sl[3] if str(k) != _own]
+                _sl[4] = [k for k in _sl[4] if str(k) != _own]
+                sel = tuple(_sl)
         # Default off (wall x1); on = up to 3 engine queries, fused lists.
         if getattr(a, "tta", 0):
             try:
