@@ -28,6 +28,7 @@ use arrow_array::{
     Array, Float32Array, Float64Array, Int32Array, Int64Array, LargeListArray, LargeStringArray,
     ListArray, StringArray,
 };
+use arrow_schema::DataType;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use sha2::{Digest, Sha256};
 
@@ -280,7 +281,7 @@ fn ce_single_row(col: Option<&dyn Array>, row: usize) -> Option<f64> {
     } else {
         // all-null column (pyarrow NullType): None for every row.
         assert!(
-            matches!(col.data_type(), arrow_array::DataType::Null),
+            matches!(col.data_type(), DataType::Null),
             "slimbuild: CE column must be list/scalar float/int/utf8, got {}",
             col.data_type()
         );
