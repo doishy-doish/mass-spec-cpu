@@ -599,6 +599,17 @@ struct EngineParams {
     /// training. Observation only — never touches scoring. 0 = off.
     #[serde(default = "def0")]
     dump_scores: f64,
+    /// N3: candidate prune window contract (0 = off; engine honors it
+    /// once the window cut is implemented; ignored until then).
+    #[serde(default = "def0")]
+    prune_window: f64,
+    /// N5-adjacent: lib strong-hit gate threshold (0 = off; the Python
+    /// side currently measures would-gate only, never gates).
+    #[serde(default = "def0")]
+    lib_tau: f64,
+    /// fp_neural hook: additive neural channel weight (0 = off).
+    #[serde(default = "def0")]
+    fp_neural: f64,
     /// E1: engine-owned store. Slim dir path; when set, the engine loads it
     /// at startup and resolves library + query spectra from it on demand —
     /// no preload chunks, no per-query spectra JSON. Python sends keys +
@@ -637,6 +648,9 @@ impl EngineParams {
             funnel_off: 0.0,
             lossgate: 0.0,
             dump_scores: 0.0,
+            prune_window: 0.0,
+            lib_tau: 0.0,
+            fp_neural: 0.0,
             store: None,
             held: Vec::new(),
             fp_weights: None,
