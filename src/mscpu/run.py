@@ -1615,6 +1615,10 @@ def main() -> None:
             _sub_viol = M.validate_submission(_sub_rows)
             print("sub arm molecules=" + str(_sub_nmol) + " mrr_sub_z=" + ("%.4f" % _sub_mrr)
                   + " violations=" + str(len(_sub_viol)), flush=True)
+                  if _sub_viol:
+                      raise SystemExit("SUB-ARM submission INVALID violations="+str(len(_sub_viol))+" e.g. "+str(_sub_viol[0])[:160]+" — submission.csv would be rejected; fail loud, never ship blind")
+                  if _sub_nmol == 0:
+                      raise SystemExit("SUB-ARM scored 0 molecules — the stage measured nothing; fail loud")
         except Exception as _se:
             print("sub scoring skipped (" + str(_se)[:120] + ")", flush=True)
 
