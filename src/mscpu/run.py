@@ -1373,6 +1373,18 @@ def main() -> None:
     del lib_by_key
     del key2smi
     del key2neutral
+    if _SE.get("erun"):
+        # E1 SIZE-FIX: queries resolve by row-ref in the engine; qmzs/qints
+        # are never read on this path (score_one + TTA both branch on erun)
+        # yet their views pin the whole mz_all/int_all GBs past del S/T.
+        # Drop them so the deletes below actually free the buffers.
+        _SE["qmzs"] = {}
+        _SE["qints"] = {}
+        import gc as _gc
+        _gc.collect()
+        _rss, _avail = _mem_state()
+        print("erun-trim rss_mb=" + str(_rss) + " memavail_mb=" + str(_avail),
+              flush=True)
     del T
     del S
     _rss, _avail = _mem_state()
