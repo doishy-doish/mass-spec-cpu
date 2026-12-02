@@ -13,8 +13,7 @@ import pytest
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item, call):
-    result = yield
-    rep = result.get_result()
+    rep = yield  # new-style wrapper (pytest>=7): yield gives the report itself
     if rep.failed and call.excinfo is not None:
         print("\n===== TEST-DEBUGGER %s =====" % item.nodeid)
         tb = call.excinfo.tb
@@ -34,4 +33,4 @@ def pytest_runtest_makereport(item, call):
                 if len(s) > 500:
                     s = s[:500] + "...<%d chars>" % len(s)
                 print("    %s = %s" % (k, s))
-    return result
+    return rep
