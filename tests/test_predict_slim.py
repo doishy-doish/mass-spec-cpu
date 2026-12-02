@@ -1,4 +1,4 @@
-"""test_predict_slim — the kernel train-side contract (predict.py slim branch).
+"""test_predict_slim â the kernel train-side contract (predict.py slim branch).
 
 The kernel never loads 3GB train.parquet: with --slim-dir, predict reads
 the store (SL.load_slim + as_table) and must derive BIT-IDENTICAL selection
@@ -51,7 +51,7 @@ def test_ukeys_contract(tmp_path):
     S = SL.load_slim(str(tmp_path))
     T = SL.as_table(S)
 
-    want = sorted(set(str(k) for k in T["key14"].tolist()))
+    want = sorted(set(str(k) for k in list(T["key14"])))
     assert slim_ukeys(S) == want == ["K1", "K2", "K3"]
 
 
@@ -74,15 +74,17 @@ def test_lib_by_key_paths_agree(tmp_path):
     for b, e in zip(bounds[:-1], bounds[1:]):
         by_unique[str(codes[sk[b]])] = lib_arr[srt[b:e]].tolist()
 
-    # slim path: int grouping over the store key_idx (run.py 1075-1089)
+    # slim path: int grouping over the store key_idx (run.py slim branch, nh)
+    from mscpu import nh as NH
     _ki = S["key_idx"]
     _keys = S["keys"]
-    srt2 = np.argsort(_ki[lib_arr], kind="stable")
-    sk2 = _ki[lib_arr][srt2]
-    bounds2 = np.flatnonzero(np.r_[True, sk2[1:] != sk2[:-1], True])
+    _kilib = [int(_ki[int(i)]) for i in NH.asarray_i64(lib_arr.tolist())]
+    srt2 = NH.argsort_stable(_kilib)
+    sk2 = [_kilib[i] for i in srt2]
+    bounds2 = NH.bounds_of_sorted(sk2)
     by_idx = {}
     for b, e in zip(bounds2[:-1], bounds2[1:]):
-        by_idx[_keys[int(sk2[b])]] = lib_arr[srt2[b:e]].tolist()
+        by_idx[_keys[int(sk2[b])]] = [int(lib_arr[srt2[i]]) for i in range(b, e)]
 
     assert by_idx == by_unique
 
