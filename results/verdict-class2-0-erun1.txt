@@ -1,0 +1,3 @@
+RED
+n too small (0 < min(10,10)) — queries never ran
+pools empty — candidate pool never built
