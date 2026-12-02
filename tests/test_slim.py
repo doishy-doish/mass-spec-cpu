@@ -1,4 +1,4 @@
-"""test_slim — lossless gate for the slim store (synthetic, no data, fast).
+"""test_slim â lossless gate for the slim store (synthetic, no data, fast).
 
 Bit-exactness is asserted on float BITS (view int64), not values, so even
 1-ulp drift fails. Manifest sha256 is verified, and tampering is detected.
@@ -74,7 +74,7 @@ def test_slim_round_trip_exact(tmp_path):
     b = bytearray(open(p, "rb").read())
     b[10] ^= 1
     assert hashlib.sha256(bytes(b)).hexdigest() != man["files"]["prec.f64.zst"]
-    # zstandard is genuinely compressing (not a pass-through) — on a real-size
+    # zstandard is genuinely compressing (not a pass-through) â on a real-size
     # array; tiny synthetic arrays are smaller raw than the frame overhead.
     big = np.sort(np.random.default_rng(7).random(2000) * 2000 + 50)
     assert len(B.enc_deltas_f64(big)) < len(big.tobytes())
@@ -133,9 +133,9 @@ def test_slim_loader_round_trip(tmp_path):
     assert (bits(S["mz_all"]) == bits(d["mz_all"])).all()
     assert (bits(S["int_all"]) == bits(d["int_all"])).all()
     assert (bits(S["ce"]) == bits(d["ce"])).all()
-    assert (S["key_idx"] == d["key_idx"]).all()
-    assert (S["key_inst"] == d["key_inst"]).all()
-    assert (S["key_first"] == d["key_first"]).all()
+    assert list(S["key_idx"]) == d["key_idx"].tolist()
+    assert list(S["key_inst"]) == d["key_inst"].tolist()
+    assert list(S["key_first"]) == d["key_first"].tolist()
     assert S["neutrals"] == {"K1": 90.0, "K2": None, "K3": 50.0}
     # row slices bit-exact vs builder arrays
     off = d["mz_off"]
@@ -147,8 +147,8 @@ def test_slim_loader_round_trip(tmp_path):
     assert SL.row_ce(S, 1) is None
     # as_table adapter: same row order, shared-ref strings, spectra via S
     T = SL.as_table(S)
-    assert T["key14"].tolist() == ["K1", "K2", "K1", "K3"]
-    assert T["adduct"].tolist() == ["[M+H]+", "[M+Na]+", "[M+H]+", "[M-H]-"]
+    assert list(T["key14"]) == ["K1", "K2", "K1", "K3"]
+    assert list(T["adduct"]) == ["[M+H]+", "[M+Na]+", "[M+H]+", "[M-H]-"]
     assert T["mzs"] is None and T["ints"] is None and T["ce"] is None
     assert T["_S"] is S
 
