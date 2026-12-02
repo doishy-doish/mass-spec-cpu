@@ -1,6 +1,7 @@
 """Leakage-safe three-mask splits. Grouping key: inchikey14.
 Mirrors the test classes: library-known / structure-known / novel-structure.
-Operates on table dicts of numpy arrays (no pandas anywhere in this path).
+Operates on table dicts of python lists (no pandas anywhere in this path; numpy
+remains ONLY for the split-defining RNG stream, which is byte-identical).
 
 Split identity vs the old DataFrame implementation is preserved on purpose:
 eligible sets are sorted (pandas Index.intersection sorts), unique key order is
@@ -13,38 +14,39 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import nh
+
 TEST_MZ = (240.0, 465.0)
 
 
-def _contains(hay, needle: str) -> np.ndarray:
+def _contains(hay, needle: str) -> list:
     """Case-insensitive substring mask. None-safe: str(None) never matches."""
-    h = np.asarray([str(x) for x in hay])
-    return np.char.find(np.char.lower(h), needle.lower()) != -1
+    return nh.contains_lower(hay, needle)
 
 
-def _uniq_first(a: np.ndarray) -> np.ndarray:
+def _uniq_first(a) -> list:
     """Unique values in first-occurrence order (pandas .unique() semantics)."""
-    _, idx = np.unique(np.asarray(a), return_index=True)
-    return np.asarray(a)[np.sort(idx)]
+    return list(dict.fromkeys(nh.aslist(a)))
 
 
 def query_pool(T: dict, instrument_regex: str = "timsTOF",
-               mz_range: tuple = TEST_MZ) -> np.ndarray:
+               mz_range: tuple = TEST_MZ) -> list:
     m = _contains(T["instrument"], instrument_regex)
-    p = T["prec"]
-    return np.flatnonzero(m & (p >= mz_range[0]) & (p <= mz_range[1]))
+    p = nh.asarray_f64(T["prec"])
+    return [i for i, (mm, pp) in enumerate(zip(m, p))
+            if mm and mz_range[0] <= pp <= mz_range[1]]
 
 
 def split_class2(T: dict, pool_idx, n_queries: int = 400, seed: int = 0,
                  min_count: int = 2, phonebook: bool = False):
     """Structure stays via OTHER spectra; one query spectrum per key (keys with >=2)."""
     rng = np.random.default_rng(seed)
-    allk = np.asarray(T["key14"], dtype=str)
-    vals, cnt = np.unique(allk, return_counts=True)
-    big = set(vals[cnt >= min_count].tolist())
-    eligible = sorted(big.intersection(set(allk[np.asarray(pool_idx)].tolist())))
-    held = set(rng.choice(eligible, size=min(n_queries, len(eligible)),
-                          replace=False).tolist())
+    allk = nh.asarray_str(T["key14"])
+    u, cnt = nh.unique_counts(allk)
+    big = set(u[i] for i, c in enumerate(cnt) if c >= min_count)
+    eligible = sorted(big.intersection(set(allk[int(i)] for i in pool_idx)))
+    held = set(list(rng.choice(eligible, size=min(n_queries, len(eligible)),
+                          replace=False)))
     qrows, seen = [], set()
     for i in pool_idx:
         k = str(allk[int(i)])
@@ -52,11 +54,11 @@ def split_class2(T: dict, pool_idx, n_queries: int = 400, seed: int = 0,
             seen.add(k)
             qrows.append(int(i))
     # PHONEBOOK-STRIP (user order 2026-11-24): held keys leave the library
-    # entirely — every spectrum of a test molecule, not just the query rows.
+    # entirely â every spectrum of a test molecule, not just the query rows.
     # held/qrows use the identical RNG stream as before, so the query set is
     # unchanged; only library composition changes (tin -> 0, exact MRRs -> 0).
     # PHONEBOOK-ARM (-pb suffix): phonebook=True keeps held keys IN the
-    # library — measures what the restored lib retrieves on overlap. The RNG
+    # library â measures what the restored lib retrieves on overlap. The RNG
     # stream above is untouched, so the query set is byte-identical to the
     # honest arm; only library composition differs.
     if phonebook:
@@ -70,14 +72,14 @@ def split_class2(T: dict, pool_idx, n_queries: int = 400, seed: int = 0,
 def with_metadata_keys(lib_by_key: dict, held) -> dict:
     """True-class2 preload: held keys stay candidates with NO spectra.
 
-    Library ROWS are untouched (strip holds — tin stays 0); this only adds
+    Library ROWS are untouched (strip holds â tin stays 0); this only adds
     held keys mapped to [] so preload chunks emit them as metadata-only
     (specs=[], neutral+SMILES kept). The engine already scores empty-spec
     keys gracefully (lib-family 0.0, mass/cleav/fp/gate off neutral+SMILES)
-    and ranks cands — so computed channels can rank the true structure with
+    and ranks cands â so computed channels can rank the true structure with
     no spectra: the actual unseen exact-MRR measurement. M254: slim path
     cannot use this (ensure_key fills spectra from the store for any touched
-    key) — run.py refuses -t2 when S is not None, fail fast never leak.
+    key) â run.py refuses -t2 when S is not None, fail fast never leak.
     Pure in-place, returns the same dict.
     """
     for k in held or []:
@@ -89,10 +91,10 @@ def split_class3(T: dict, pool_idx, n_struct: int = 400, seed: int = 0,
                  phonebook: bool = False):
     """Every spectrum of held structures leaves the library."""
     rng = np.random.default_rng(seed)
-    allk = np.asarray(T["key14"], dtype=str)
-    keys = _uniq_first(allk[np.asarray(pool_idx)]).tolist()
-    held = set(rng.choice(keys, size=min(n_struct, len(keys)),
-                        replace=False).tolist())
+    allk = nh.asarray_str(T["key14"])
+    keys = _uniq_first([allk[int(i)] for i in pool_idx])
+    held = set(list(rng.choice(keys, size=min(n_struct, len(keys)),
+                        replace=False)))
     qrows = [int(i) for i in pool_idx if str(allk[int(i)]) in held]
     if phonebook:
         library = list(range(len(allk)))
@@ -106,16 +108,16 @@ def split_cross_instrument(T: dict, pool_idx, n_struct: int = 400, seed: int = 0
                            phonebook: bool = False):
     """Harsh class 2: query structure's timsTOF spectra held; stays via other instruments."""
     rng = np.random.default_rng(seed)
-    allk = np.asarray(T["key14"], dtype=str)
+    allk = nh.asarray_str(T["key14"])
     is_inst = _contains(T["instrument"], instrument_regex)
-    with_other = set(allk[~is_inst].tolist())
-    keys = [k for k in _uniq_first(allk[np.asarray(pool_idx)]).tolist()
+    with_other = set(k for k, f in zip(allk, is_inst) if not f)
+    keys = [k for k in _uniq_first([allk[int(i)] for i in pool_idx])
             if k in with_other]
-    held = set(rng.choice(keys, size=min(n_struct, len(keys)),
-                          replace=False).tolist())
+    held = set(list(rng.choice(keys, size=min(n_struct, len(keys)),
+                          replace=False)))
     qrows = [int(i) for i in pool_idx if str(allk[int(i)]) in held]
     # PHONEBOOK-STRIP (user order 2026-11-24): held keys leave the library
-    # entirely — every spectrum of a test molecule, not just the query rows.
+    # entirely â every spectrum of a test molecule, not just the query rows.
     # held/qrows use the identical RNG stream as before, so the query set is
     # unchanged; only library composition changes (tin -> 0, exact MRRs -> 0).
     # PHONEBOOK-ARM (-pb suffix): phonebook=True keeps held keys IN the
