@@ -482,8 +482,12 @@ pub fn build_slim_main(train: &str, out: &str) {
         }
         zwrite(dir, &mut files, "mz_off.int64.zst", &b);
     }
-    zwrite(dir, &mut files, "mz_data.zst", &slim::enc_deltas_f64(&mz_all));
-    zwrite(dir, &mut files, "int_data.zst", &slim::enc_raw_f64(&int_all));
+    // enc_deltas_f64 / enc_raw_f64 already return complete zstd frames
+    // (twins of build_slim's compressed enc_* outputs, which write_slim
+    // stores raw). zwrite would compress a frame into a frame — the latent
+    // double-compress the parity debugger caught. Plain-write them.
+    write_plain(dir, &mut files, "mz_data.zst", &slim::enc_deltas_f64(&mz_all));
+    write_plain(dir, &mut files, "int_data.zst", &slim::enc_raw_f64(&int_all));
     zwrite(dir, &mut files, "ce.f64.zst", &le_bytes_f64(&ce));
     zwrite(dir, &mut files, "key_inst.int32.zst", &le_bytes_i32(&key_inst));
     zwrite(dir, &mut files, "key_first.int32.zst", &le_bytes_i32(&key_first));
