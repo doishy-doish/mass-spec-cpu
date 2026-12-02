@@ -67,10 +67,10 @@ on:
         description: "I6 input plug: v8 rank-1-by-mass replace plumbing (0/1; engine follow-up)"
         default: "0"
       arm:
-        description: "validation arm, EXPLICIT (M471 replaces magic suffix): blind = strict strip, t2 = true-class2 (class2 only), pb = phonebook"
+        description: "validation arm, EXPLICIT (M471 replaces magic suffix): blind = strict strip, t2 = true-class2 (class2 only), pb = phonebook, sub = submission-identical"
         default: "blind"
         type: choice
-        options: [blind, t2, pb]
+        options: [blind, t2, pb, sub]
       funnel-off:
         description: "I6 funnel A/B: disable Jaccard prefilter (0/1)"
         default: "0"
@@ -382,6 +382,12 @@ jobs:
                       # consistency instead: mrr must be exactly 0 when tin==0.
                       need(out.get("mrr",1) == 0.0, f"class3 integrity: mrr={out.get('mrr')} > 0 with truth_in_union=0 — engine ranked keys it never received")
                       need(out.get("mrr_lib",1) < 0.2, f"class3 mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (leak?)")
+          # SUB-ARM hard checks (submission-identical): valid at any n.
+          if (os.environ.get("ARM","") or "blind") == "sub":
+              need(isinstance(out.get("mrr_sub_z"), (int, float)), "sub arm: mrr_sub_z missing/not-a-number — sub scoring never ran")
+              need(isinstance(out.get("sub_violations"), list), "sub arm: sub_violations missing")
+              need(out.get("sub_violations", ["?"]) == [], "sub arm: submission INVALID: " + str(out.get("sub_violations"))[:200])
+              need(out.get("sub_n_mol", 0) >= min(10, nreq), f"sub arm: sub_n_mol {out.get('sub_n_mol')} < {min(10, nreq)} — molecules missing")
           # 4. genome actually applied (the thing -genomeA/L were sent to check and never did)
           try:
               wl,wa,wf,rl,ra,rf = float(os.environ["WL"]),float(os.environ["WA"]),float(os.environ["WF"]),float(os.environ["RL"]),float(os.environ["RA"]),float(os.environ["RF"])
