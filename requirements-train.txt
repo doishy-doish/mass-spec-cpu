@@ -4,3 +4,4 @@
 -r requirements.txt
 scikit-learn>=1.4  # TRAIN_PLAN Phase 1: CPU MLP spectrum->Morgan (train jobs only)
 lightgbm>=4.0  # TRAIN_PLAN Phase 2: CPU fitted ranker (train jobs only)
+pyarrow>=15  # builder (build_slim) + tests synth tables + boardkeymap; CI-only, never in the run image
