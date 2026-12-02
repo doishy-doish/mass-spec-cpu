@@ -24,6 +24,7 @@ KERNEL_PATH = [
     "src/mscpu/quality.py",
     "src/mscpu/tower.py",
     "src/mscpu/input_plugs.py",
+    "src/mscpu/kernel_bootstrap.py",
     "scripts/lang_census.py",
 ]
 
