@@ -95,6 +95,35 @@ DONE walls around the 2.7GB store read. Why better: a dead run's last lines
 name the exact site + cause (used twice already: 422 saga, host-kill proof).
 Current HEAD: `40dd215` (gates SUCCESS 46945594437).
 
+### v13 — kernel/offline stage REJECTED (2026-12-02, M1317, user vision)
+No bundle recut, no kernel boarding, no offline/9h sandbox, no
+notebook/submission.csv stage (M1249 queue cancelled outright).
+`pack_kernel.py` + `task=bundle` stay merged-but-inert — never fire. Neither
+bundle (`...644` @`edeaed3`, `...677` @`ea8c4a0`) is boardable: both predate
+knobs 1-9, the lossless law, and the load debugger. The lab runner (sub game,
+`mrr_sub_board`, violations fail-loud) is THE loop. Revisit only on explicit
+user order. Same protected class as YOINK-paused.
+
+### v14 — knob8/knob9 landed, dummy stress, sick-host correction (2026-12-02)
+- k8 (slim decode -> lists, loader numpy-free): gates GREEN after test-pin fix
+  `db32b56`; oracle bit-exact. But: NO live-path parity canary — `-nhcut8/8b`
+  both died INFRA (host shutdown pre-compute, twice, suffixes burned). k8 is
+  gates+oracle proven only; live coverage pending via a sub-game probe.
+- k9 (pyarrow out of the run image, train-only): gates 46941237357 SUCCESS on
+  `0efcae1`. 422 saga root-caused: atob-string upload double-encoded UTF-8
+  prose — pushes go byte-path only since (PRE_SEND BANNED).
+- `tests/test_stress_dummy.py`: 5 synthetic part-stress tests (decode,
+  grouping, select, fusion + RSS tripwire); gates 46962292203 SUCCESS on
+  `bc793d9` (dummy file aboard).
+- CORRECTION (M1331): `-load202` was a SICK HOST (~20x degraded, then lost
+  comm), not a heavy path — the noslim3 rate (~0.73s/q) stands on healthy
+  iron. The "linear model dead" note below is superseded.
+- `-sub10` (validate/sub-game/n10, fresh suffix) CANCELLED at the run-mask
+  step (run 46962297558, externally cancelled, never ran — no verdict, 404).
+  Re-fire owed under fresh suffix `-sub11` (suffixes never reused).
+  Sequencing fault owned: validate fired in parallel with gates instead of
+  after observed gates GREEN — now a BANNED send (PRE_SEND).
+
 ## Alternatives bench (queued / tested / winner / dead)
 
 | alternative | status | note |
@@ -109,6 +138,7 @@ Current HEAD: `40dd215` (gates SUCCESS 46945594437).
 | fragmentation-tree scoring | QUEUED (new, from lit) | SIRIUS-style; behind FP ranker |
 | COCONUT synthetic pretrain | QUEUED | bench-gated, not started |
 | DIA deconvolution | REJECTED | DDA data; deconvolution cost not justified |
+| kernel/offline/9h + notebook stage | REJECTED (user vision M1317) | lab runner is the loop; bundle/task inert, never fire |
 | Lean port | DORMANT | — |
 
 ## Professional-methods verdict (lit, 2026-12-02; full notes in session)
@@ -137,6 +167,9 @@ different analytes, but the methods rhyme:
 - gates 46941237357 SUCCESS on `0efcae1` (knob-9 yml fix).
 - gates 46943109541 SUCCESS on `224f700` (16-file debugger batch, test-only).
 - gates 46945594437 SUCCESS on `40dd215` (load debugger, test-only).
+- gates 46962292203 SUCCESS on `bc793d9` (dummy part-stress aboard — 5 synthetic tests green inside gates).
+- -nhcut8/8b INFRA (host shutdown pre-compute, twice; suffixes burned, never reused). k8 live canary still owed.
+- -sub10 NO VERDICT: run 46962297558 cancelled at run-mask step (externally; never ran, nothing committed). Re-fire owed as `-sub11`.
 - canaries -nhcut2..7 GREEN-zeros (parity proofs, ~3min each).
 - -load200/-load201 INFRA (host shutdown 34s into run mask, log-proven, no verdict).
-- -load202 INFRA-DEAD 2026-12-02: run 46947250630 FAILURE after 46m07s (mask 45m10s, no verdict): hosted runner lost communication — host preemption or self-starvation on the bulk erun0 path at n=200. Linear model dead (>=4.5x). Owed: stage metadata-only erun or keep paying bulk walls.
+- -load202 INFRA-DEAD 2026-12-02: run 46947250630 FAILURE after 46m07s (mask 45m10s, no verdict): hosted runner lost communication. CORRECTED (M1331, v14): sick host (~20x degraded), not heavy path — noslim3 rate stands. Owed: stage metadata-only erun or keep paying bulk walls + host risk.
