@@ -139,4 +139,4 @@ different analytes, but the methods rhyme:
 - gates 46945594437 SUCCESS on `40dd215` (load debugger, test-only).
 - canaries -nhcut2..7 GREEN-zeros (parity proofs, ~3min each).
 - -load200/-load201 INFRA (host shutdown 34s into run mask, log-proven, no verdict).
-- -load202 (N=200 loading-vs-pertask, debugger aboard): flying at time of writing.
+- -load202 INFRA-DEAD 2026-12-02: run 46947250630 FAILURE after 46m07s (mask 45m10s, no verdict): hosted runner lost communication — host preemption or self-starvation on the bulk erun0 path at n=200. Linear model dead (>=4.5x). Owed: stage metadata-only erun or keep paying bulk walls.
