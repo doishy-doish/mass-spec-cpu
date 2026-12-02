@@ -174,6 +174,11 @@ jobs:
         if: ${{ inputs.task == 'gates' }}
         env:
           PYTHONPATH: src
+      - name: language census (frozen / loading / contribution — required vs bloat)
+        if: ${{ inputs.task == 'gates' }}
+        env:
+          PYTHONPATH: src
+        run: PYTHONPATH=src python scripts/lang_census.py
       - name: build slim store (one-time convert, then cached)
         if: ${{ inputs.task == 'slimbuild' }}
         timeout-minutes: 75 # host-lottery guard: streaming rust convert is minutes not ~50min; [hb] lines prove life; dead host fails fast, never blocks the lane
