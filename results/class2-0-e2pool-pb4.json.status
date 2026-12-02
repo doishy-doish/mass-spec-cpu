@@ -1,0 +1,68 @@
+STARTED mask=class2 shard=0
+ENGINE-UP ok=True size=11503960 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=36 memavail_mb=14426
+PHASE load rss_mb=6419 memavail_mb=7812
+PHASE split rss_mb=6563 memavail_mb=7748
+PHASE skeys rss_mb=6574 memavail_mb=7748
+PHASE select rss_mb=7010 memavail_mb=7352
+LEAKAUDIT truths=50 skeyset=50 cand=50 pool=12 libspec=50 libmeta=0 subspec=50 submeta=0
+LEAKROW ABUQNPVJNBHYLI skeyset=1 cand=1 pool=0 lib=spec:4 sub=spec:4
+LEAKROW ADHVEXKZNISCCA skeyset=1 cand=1 pool=0 lib=spec:4 sub=spec:4
+LEAKROW AFEZSWKISRJVFA skeyset=1 cand=1 pool=0 lib=spec:10 sub=spec:10
+LEAKROW AKFQHPFIQAZEOT skeyset=1 cand=1 pool=1 lib=spec:6 sub=spec:6
+LEAKROW ANSQLCXJPDTRPV skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW AROUHPYSKNTRAZ skeyset=1 cand=1 pool=0 lib=spec:4 sub=spec:4
+LEAKROW AUWWRHPMNXYASJ skeyset=1 cand=1 pool=0 lib=spec:8 sub=spec:8
+LEAKROW AZOZHLNRSQPTEA skeyset=1 cand=1 pool=0 lib=spec:2 sub=spec:2
+LEAKROW BVHQMSNEZHUZCU skeyset=1 cand=1 pool=0 lib=spec:8 sub=spec:8
+LEAKROW BYNZPKXNVQZKIW skeyset=1 cand=1 pool=0 lib=spec:4 sub=spec:4
+LEAKROW CEBNROKMMBLMQO skeyset=1 cand=1 pool=0 lib=spec:3 sub=spec:3
+LEAKROW DAHQLGXFWJOHHF skeyset=1 cand=1 pool=0 lib=spec:6 sub=spec:6
+LEAKROW FGDOXWSBEQSRHR skeyset=1 cand=1 pool=1 lib=spec:6 sub=spec:6
+LEAKROW FGJXLFIKLMZISO skeyset=1 cand=1 pool=0 lib=spec:7 sub=spec:7
+LEAKROW HFJYKSBBMADWBL skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW HNFIDILOPUHYOB skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW HRXCXBYKYQSHQP skeyset=1 cand=1 pool=1 lib=spec:6 sub=spec:6
+LEAKROW IFTMWQMVWUAUQF skeyset=1 cand=1 pool=0 lib=spec:5 sub=spec:5
+LEAKROW IKVNJJADRCBRNC skeyset=1 cand=1 pool=0 lib=spec:8 sub=spec:8
+LEAKROW KNWQDNFNWQCQNX skeyset=1 cand=1 pool=0 lib=spec:6 sub=spec:6
+LEAKROW KTGFVBXROBKCHL skeyset=1 cand=1 pool=0 lib=spec:8 sub=spec:8
+LEAKROW LFOQOGULRVWWMB skeyset=1 cand=1 pool=0 lib=spec:10 sub=spec:10
+LEAKROW MQFADXKNUQPXOU skeyset=1 cand=1 pool=1 lib=spec:4 sub=spec:4
+LEAKROW NETHBZKIZCOKPZ skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW NJHJRBNZPKOJLS skeyset=1 cand=1 pool=0 lib=spec:17 sub=spec:17
+LEAKROW NSMCYCSVQHAJBH skeyset=1 cand=1 pool=0 lib=spec:8 sub=spec:8
+LEAKROW OCMGDBYFQWMTNS skeyset=1 cand=1 pool=0 lib=spec:3 sub=spec:3
+LEAKROW ODUDEKCGWRJBBW skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW OKKGCNFYXCXGCR skeyset=1 cand=1 pool=0 lib=spec:2 sub=spec:2
+LEAKROW ONWRILOVIDIOOM skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW PRCIFNAAJAGPOT skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW PWSZZJPYBIJCEO skeyset=1 cand=1 pool=0 lib=spec:8 sub=spec:8
+LEAKROW QHEBYNVJQWSAMH skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW QKDFSZLTQVIQIB skeyset=1 cand=1 pool=1 lib=spec:4 sub=spec:4
+LEAKROW QQRXACBIYAJZHU skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW QRXXWHICJOIIAR skeyset=1 cand=1 pool=0 lib=spec:3 sub=spec:3
+LEAKROW RFLHSQMQTDMBQE skeyset=1 cand=1 pool=0 lib=spec:7 sub=spec:7
+LEAKROW RFNXEHMAUZTXEX skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW SREHOAJDTDQFEJ skeyset=1 cand=1 pool=0 lib=spec:2 sub=spec:2
+LEAKROW SRIAYIXOOMZZKL skeyset=1 cand=1 pool=1 lib=spec:4 sub=spec:4
+LEAKROW UGUWFPSRBYLSIL skeyset=1 cand=1 pool=0 lib=spec:4 sub=spec:4
+LEAKROW VKQKGENVPBBZPC skeyset=1 cand=1 pool=0 lib=spec:12 sub=spec:12
+LEAKROW VMFXQXIUTOGJSB skeyset=1 cand=1 pool=1 lib=spec:5 sub=spec:5
+LEAKROW WFLBESHXGXQWGM skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW WHWTWFUHQDZCOR skeyset=1 cand=1 pool=0 lib=spec:8 sub=spec:8
+LEAKROW WMHPLDUWLBXYSE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WPTKYGMSUNZKDW skeyset=1 cand=1 pool=0 lib=spec:4 sub=spec:4
+LEAKROW XVZVTGBUJTVJLX skeyset=1 cand=1 pool=0 lib=spec:2 sub=spec:2
+LEAKROW YKHCKEVTKOMGFV skeyset=1 cand=1 pool=0 lib=spec:12 sub=spec:12
+LEAKROW ZHEXSKPTHVKHOI skeyset=1 cand=1 pool=0 lib=spec:5 sub=spec:5
+PHASE preload rss_mb=7030 memavail_mb=7352
+PRECOMPUTE-DONE queries=50
+POOLCHECK start n=50 rss_mb=704 engine_mb=488 memavail_mb=13239
+POOLCHECK progress=1/50 rss_mb=704 engine_mb=488 memavail_mb=13239
+POOLCHECK progress=10/50 rss_mb=702 engine_mb=6417 memavail_mb=7978
+POOLCHECK progress=20/50 rss_mb=702 engine_mb=6417 memavail_mb=7978
+POOLCHECK progress=30/50 rss_mb=702 engine_mb=6417 memavail_mb=7978
+POOLCHECK progress=40/50 rss_mb=702 engine_mb=6417 memavail_mb=7978
+POOLCHECK progress=50/50 rss_mb=702 engine_mb=6417 memavail_mb=7978
+POOLCHECK end hit=36/50 null=0
