@@ -78,7 +78,15 @@ fn zdec(b: &[u8], what: &str) -> Vec<u8> {
 }
 
 fn zenc(b: &[u8]) -> Vec<u8> {
-    zstd::encode_all(&b[..], ZSTD_LEVEL).expect("slim zstd encode failed")
+    // Pledge the source size so the frame header carries content size —
+    // same contract as slimbuild::zwrite. The Python loader/test use
+    // single-shot zstd.decompress, which needs it; the Rust loader streams
+    // either way. One encoder contract for the whole store.
+    use std::io::Write;
+    let mut enc = zstd::Encoder::new(Vec::new(), ZSTD_LEVEL).expect("slim zstd encoder");
+    enc.set_pledged_src_size(Some(b.len() as u64)).ok();
+    enc.write_all(b).expect("slim zstd encode failed");
+    enc.finish().expect("slim zstd finish failed")
 }
 
 fn dec_i32(b: &[u8], what: &str) -> Vec<i32> {
