@@ -207,9 +207,11 @@ def test_rust_builder_matches_python(tmp_path):
         if name.endswith(".zst"):
             # Encoder frames differ (python zstandard vs rust zstd crate) —
             # compare AFTER decode; equality there is the lossless guarantee.
+            # (Single-shot decompress needs an explicit max size when the
+            # frame omits content size — the rust encoder does.)
             import zstandard as zstd
-            a = zstd.ZstdDecompressor().decompress(a)
-            b = zstd.ZstdDecompressor().decompress(b)
+            a = zstd.decompress(a, max_output_size=2 ** 26)
+            b = zstd.decompress(b, max_output_size=2 ** 26)
         assert a == b, f"{name} differs ({len(a)} vs {len(b)} bytes)"
     ma = json.load(open(os.path.join(py_store, "manifest.json")))
     mb = json.load(open(os.path.join(rust_store, "manifest.json")))
