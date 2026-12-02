@@ -56,7 +56,7 @@ def test_preload_chunks_schema():
 
 
 def test_stream_preload_sends_every_chunk_once():
-    """M207: chunks stream (build one, send one) — bytes identical to list."""
+    """M207: chunks stream (build one, send one) â bytes identical to list."""
     import inspect
     T = _table()
     lib_by_key = {"k1": [0, 1], "k2": [2]}
@@ -89,7 +89,7 @@ def test_union_selected_keys_sorted_deduped():
 
 
 def test_subset_lib_keeps_missing_missing():
-    """M211: subset preload scores identically — unknown keys stay unknown."""
+    """M211: subset preload scores identically â unknown keys stay unknown."""
     lib = {"k1": [0, 1], "k2": [2]}
     sub = R.subset_lib(lib, ["k2", "k9"])
     assert sub == {"k2": [2]}
@@ -278,16 +278,16 @@ def test_load_table_stub_parquet(tmp_path):
         "ms2_normalized_intensities": [[1.0, 0.5], [1.0]],
     }), p)
     T = R.load_table(p, train=True)
-    assert T["key14"].tolist() == ["k1", "k2"]
+    assert list(T["key14"]) == ["k1", "k2"]
     assert T["smiles"] == ["CCO", "CCC"]
-    assert T["prec"].tolist() == [201.0, 251.0]
-    assert T["instrument"].tolist() == ["timsTOF", "Orbitrap"]
+    assert list(T["prec"]) == [201.0, 251.0]
+    assert list(T["instrument"]) == ["timsTOF", "Orbitrap"]
     assert T["ce"] == [20.0, None]  # single CE passes, merged ramp -> None
-    assert [a.tolist() for a in T["mzs"]] == [[100.0, 200.0], [150.0]]
+    assert [list(a) for a in T["mzs"]] == [[100.0, 200.0], [150.0]]
 
 
 def test_engine_query_erun_schema():
-    """E1: row-ref + keys, zero spectra — engine resolves from its store."""
+    """E1: row-ref + keys, zero spectra â engine resolves from its store."""
     m = R.build_engine_query_erun(7, ["k1"], ["k2"], 200.0)
     assert set(m) == {"qrow", "cand_keys", "pool_keys", "qi", "qnm"}
     assert m["qrow"] == 7 and m["qi"] == 7 and m["qnm"] == 200.0
