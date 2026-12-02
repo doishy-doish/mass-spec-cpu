@@ -833,7 +833,8 @@ def score_one(sel, engine):
         _dp = _SE.get("dump_pairs")
         if _dp is not None:
             _sc = out.get("scores") or {}
-            _ck = [str(_k) for _k in cand_keys]
+            _sk = out.get("score_keys")
+            _ck = [str(_k) for _k in (list(_sk) if isinstance(_sk, list) and _sk else cand_keys)]
             _rec = {"qi": int(qi), "keys": _ck,
                     "y": [1 if _k == truth else 0 for _k in _ck], "s": {}}
             for _v in V_:
