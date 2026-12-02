@@ -1547,6 +1547,13 @@ def main() -> None:
     _sub_nmol = 0
     _sub_viol: list = []
     _sub_rows: list = []
+    _sub_bkmap: dict = {}
+    try:
+        import json as _bkjs
+        with open("data/boardkey_exceptions.json") as _bkf:
+            _sub_bkmap = _bkjs.load(_bkf).get("map", {})
+    except Exception:
+        _sub_bkmap = {}
     if str(getattr(a, "arm", "blind") or "blind") == "sub" and results:
         try:
             from collections import defaultdict as _dd3
@@ -1554,6 +1561,7 @@ def main() -> None:
             for (_sqi, _srow, _splen, _sranked, _sline, _sswap) in results:
                 _sub_by_mol[str(_SE["qkey"][int(_sqi)])].append(list(_sranked or []))
             _sub_rrs: list = []
+            _sub_bbrrs: list = []
             for _smk, _slists in _sub_by_mol.items():
                 _ssc: dict = {}
                 for _slst in _slists:
@@ -1565,10 +1573,12 @@ def main() -> None:
                         _ssc[_sk] = _ssc.get(_sk, 0.0) + 1.0 / (60.0 + (_si + 1))
                 _sfused = sorted(_ssc, key=lambda _k: -_ssc[_k])[:25]
                 _sub_rrs.append(M.reciprocal_rank(_smk, _sfused))
+                _sub_bbrrs.append(M.reciprocal_rank_board(str(_sub_bkmap.get(_smk, _smk)), [str(_sub_bkmap.get(_k, _k)) for _k in _sfused]))
                 _scells = [str((_smi_sub or {}).get(str(_k), "")) for _k in _sfused]
                 _scells = [_c for _c in _scells if _c]
                 _sub_rows.append([str(_smk), ";".join(_scells[:25])])
             _sub_mrr = float(np.mean(_sub_rrs)) if _sub_rrs else 0.0
+            _sub_mrr_board = float(np.mean(_sub_bbrrs)) if _sub_bbrrs else 0.0
             _sub_nmol = len(_sub_rows)
             _sub_viol = M.validate_submission(_sub_rows)
             print("sub arm molecules=" + str(_sub_nmol) + " mrr_sub_z=" + ("%.4f" % _sub_mrr)
@@ -1705,6 +1715,8 @@ def main() -> None:
             "mol_rrf": bool(_mol_on),
             "sub_arm": bool(str(getattr(a, "arm", "blind") or "blind") == "sub"),
             "mrr_sub_z": (float(_sub_mrr) if _sub_mrr is not None else None),
+            "mrr_sub_board": (float(_sub_mrr_board) if "_sub_mrr_board" in dir() else None),
+            "sub_map_size": int(len(_sub_bkmap)),
             "sub_n_mol": int(_sub_nmol),
             "sub_violations": list(_sub_viol or []),
             "sub_rows": [[str(_m), str(_c)] for _m, _c in _sub_rows],
