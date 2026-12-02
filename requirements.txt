@@ -1,8 +1,10 @@
 numpy>=1.26
-pyarrow>=15
 zstandard>=0.23  # slim store codec (run-path loader + builder); tiny wheel
-# NOTE 2026-11-23 (pandas-free): run path is numpy + pyarrow only. pandas was
-# removed (loader/index/splits rewritten on arrays; metric.py import was dead).
+# NOTE 2026-11-23 (pandas-free): pandas removed (loader/index/splits rewritten
+# on arrays; metric.py import was dead).
+# NOTE 2026-12-02 (pyarrow-cut knob 9): run path is numpy + zstandard only.
+# pyarrow moved to requirements-train.txt (builder/tests/boardkeymap CI-only);
+# the slim store replaced every production parquet read.
 # NOTE 2026-11-23 (store cutover): zstandard moved into requirements — the
 # run-path slim loader needs it whenever data/slim exists. Tiny wheel.
 # NOTE 2026-12-02 (W3/M1204): train-only wheels moved to requirements-train.txt
