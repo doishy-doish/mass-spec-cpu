@@ -25,13 +25,13 @@ def _table():
 
 def test_query_pool_selects_instrument_and_mz():
     T = _table()
-    pool = V.query_pool(T).tolist()
+    pool = V.query_pool(T)
     assert pool == [0, 1, 2, 3, 5]  # k3 Orbitrap excluded
 
 
 def test_class2_one_query_per_held_key():
     T = _table()
-    pool = V.query_pool(T).tolist()
+    pool = V.query_pool(T)
     lib, queries, held = V.split_class2(T, pool, n_queries=2, seed=0)
     assert len(queries) == 2 and len(set(queries)) == 2
     qkeys = [str(T["key14"][i]) for i in queries]
@@ -46,7 +46,7 @@ def test_class2_one_query_per_held_key():
 
 def test_class3_full_holdout():
     T = _table()
-    pool = V.query_pool(T).tolist()
+    pool = V.query_pool(T)
     lib, queries, held = V.split_class3(T, pool, n_struct=1, seed=0)
     hkeys = set(str(T["key14"][i]) for i in queries)
     assert hkeys == set(held) and len(held) == 1
@@ -56,7 +56,7 @@ def test_class3_full_holdout():
 
 def test_cross_full_holdout_of_held_keys():
     T = _table()
-    pool = V.query_pool(T, instrument_regex="timsTOF").tolist()
+    pool = V.query_pool(T, instrument_regex="timsTOF")
     lib, queries, held = V.split_cross_instrument(T, pool, n_struct=2, seed=1)
     # held keys must all have a non-timsTOF spectrum somewhere (k3 qualifies)
     assert set(held) <= {"k1", "k2", "k3", "k4"}
@@ -68,7 +68,7 @@ def test_cross_full_holdout_of_held_keys():
 
 def test_phonebook_arm_same_queries_full_library():
     T = _table()
-    pool = V.query_pool(T).tolist()
+    pool = V.query_pool(T)
     lib0, q0, held0 = V.split_class2(T, pool, n_queries=2, seed=0)
     lib1, q1, held1 = V.split_class2(T, pool, n_queries=2, seed=0,
                                      phonebook=True)
