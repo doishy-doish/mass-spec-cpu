@@ -260,7 +260,10 @@ def test_rust_builder_matches_python(tmp_path):
     assert not diffs, f"parity files differ: {diffs} (evidence in results/parity-debug/ + gates artifact)"
     ma = json.load(open(os.path.join(py_store, "manifest.json")))
     mb = json.load(open(os.path.join(rust_store, "manifest.json")))
-    assert ma.pop("source") and mb.pop("source")
+    # "source" (input mtime/bytes) is host-specific by nature and is only
+    # stamped by build_slim.main(), not write_slim() — excluded on both sides.
+    ma.pop("source", None)
+    mb.pop("source", None)
     assert ma == mb, "manifest differs outside source"
 
     from mscpu import slim as SL
