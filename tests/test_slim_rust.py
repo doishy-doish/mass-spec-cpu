@@ -211,9 +211,17 @@ def test_rust_builder_matches_python(tmp_path):
             # frame omits content size — the rust encoder does.)
             import zstandard as zstd
             print(f"  [parity] {name}: raw py={len(a)}B rust={len(b)}B", flush=True)
+            print(f"  [parity] {name}: magic py={a[:4].hex()} rust={b[:4].hex()}", flush=True)
             a = zstd.decompress(a, max_output_size=2 ** 26)
             b = zstd.decompress(b, max_output_size=2 ** 26)
             print(f"  [parity] {name}: decoded py={len(a)}B rust={len(b)}B", flush=True)
+            if len(a) != len(b):
+                import struct
+                na, nb = len(a) // 8, len(b) // 8
+                fa = struct.unpack("<%dd" % na, a[:na * 8]) if na else ()
+                fb = struct.unpack("<%dd" % nb, b[:nb * 8]) if nb else ()
+                print(f"  [parity] {name}: py[{na}]={list(fa)}", flush=True)
+                print(f"  [parity] {name}: rust[{nb}]={list(fb)} tail={b[nb*8:].hex()}", flush=True)
         assert a == b, f"{name} differs ({len(a)} vs {len(b)} bytes)"
     ma = json.load(open(os.path.join(py_store, "manifest.json")))
     mb = json.load(open(os.path.join(rust_store, "manifest.json")))
