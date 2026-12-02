@@ -14,7 +14,7 @@ on:
         description: "validate, predict, slimbuild (one-time store), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, train-fp, train-lgbm, gates]
+        options: [validate, predict, slimbuild, train-fp, train-lgbm, gates, boardkeymap]
       shard:
         description: "shard index"
         default: "0"
@@ -227,6 +227,26 @@ jobs:
           git config user.email "mscpu@users.noreply.github.com"
           git add data/lgbm_model.txt
           git diff --cached --quiet || git commit -m "cpu train-lgbm weights $(date -u +%F)"
+          git pull --rebase --autostash origin main
+          git push
+      - name: build boardkey exception map (one-off, RDKit tautomer canon)
+        if: ${{ inputs.task == 'boardkeymap' }}
+        timeout-minutes: 75
+        run: pip install -q rdkit && PYTHONPATH=src python scripts/build_boardkeymap.py --train data/train.parquet --out data/boardkey_exceptions.json --metrics results/boardkeymap.json
+      - name: "upload boardkey map artifact (M471: artifact BEFORE git)"
+        if: ${{ inputs.task == 'boardkeymap' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: boardkey-map-${{ github.run_id }}
+          path: data/boardkey_exceptions.json
+          if-no-files-found: error
+      - name: commit boardkey map (acceptance only)
+        if: ${{ inputs.task == 'boardkeymap' }}
+        run: |
+          git config user.name "mscpu"
+          git config user.email "mscpu@users.noreply.github.com"
+          git add data/boardkey_exceptions.json
+          git diff --cached --quiet || git commit -m "cpu boardkeymap $(date -u +%F)"
           git pull --rebase --autostash origin main
           git push
       - name: run mask
