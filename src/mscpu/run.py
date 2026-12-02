@@ -27,6 +27,7 @@ from . import metric as M
 from . import validation as V
 from . import input_plugs as IP
 from . import quality as Q
+from . import nh
 
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
             "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc"]
@@ -459,8 +460,8 @@ def build_engine_query(qrec: dict, cand_keys, pool_keys,
     Keys only — the engine owns the prepared library table from preload.
     Same signature shape as v1 minus the table arguments.
     """
-    qm = [float(x) for x in np.ascontiguousarray(qrec["mzs"], dtype=np.float64).tolist()]
-    qi_ = [float(x) for x in np.ascontiguousarray(qrec["ints"], dtype=np.float64).tolist()]
+    qm = nh.asarray_f64(qrec["mzs"])
+    qi_ = nh.asarray_f64(qrec["ints"])
     ce = qrec.get("ce")
     try:
         ce = None if ce is None else float(ce)
@@ -498,8 +499,8 @@ def build_engine_mol_query(qrecs: list, cand_keys, pool_keys,
     """
     qs = []
     for r in qrecs:
-        qm = [float(x) for x in np.ascontiguousarray(r["mzs"], dtype=np.float64).tolist()]
-        qi_ = [float(x) for x in np.ascontiguousarray(r["ints"], dtype=np.float64).tolist()]
+        qm = nh.asarray_f64(r["mzs"])
+        qi_ = nh.asarray_f64(r["ints"])
         ce = r.get("ce")
         try:
             ce = None if ce is None else float(ce)
@@ -652,8 +653,8 @@ def select_task(task):
     if qnm is None:
         return None
     tol = qnm * _SE["ppm"] * 1e-6
-    lo = np.searchsorted(_SE["masses"], qnm - tol)
-    hi = np.searchsorted(_SE["masses"], qnm + tol, side="right")
+    lo = nh.searchsorted(_SE["masses"], qnm - tol)
+    hi = nh.searchsorted(_SE["masses"], qnm + tol, side="right")
     if hi <= lo:
         return None
     cand_keys = [str(k) for k in _SE["skeys"][lo:hi].tolist()]
@@ -1111,7 +1112,7 @@ def main() -> None:
     # sorts last and matches no ppm window (honest exclusion, never KeyError).
     def _neutral(k):
         nk = neutrals.get(k)
-        return float(nk) if (nk is not None and nk == nk) else np.nan
+        return float(nk) if (nk is not None and nk == nk) else float("nan")
     skeys_all = np.array(ukeys)
     sneu_all = np.array([_neutral(k) for k in ukeys], dtype=np.float64)
     sord = np.argsort(sneu_all, kind="stable")
@@ -1185,8 +1186,8 @@ def main() -> None:
                 qcosts.append(0)
                 continue
             tol = qn * a.ppm * 1e-6
-            lo = np.searchsorted(masses, qn - tol)
-            hi = np.searchsorted(masses, qn + tol, side="right")
+            lo = nh.searchsorted(masses, qn - tol)
+            hi = nh.searchsorted(masses, qn + tol, side="right")
             qcosts.append(int(hi - lo))
         order = sorted(range(len(queries)), key=lambda i: -qcosts[i])
         buckets: list = [[] for _ in range(a.shards)]
