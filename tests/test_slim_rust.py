@@ -304,3 +304,23 @@ def test_rust_builder_fails_loud_on_null_key_or_smiles(tmp_path):
         )
         assert p.returncode != 0, f"null {col} must fail loud"
         assert "null" in (p.stderr or "").lower(), f"null {col}: no loud message"
+
+
+def test_slim_ukeys_matches_parquet_ukeys(tmp_path):
+    """E1 canary RED pin: the slim path must select from the same key SET as
+    the parquet path. Compares slim_ukeys(S) against build_structs_payload
+    ukeys on the same tiny table (pure functions, no engine, no data)."""
+    import build_slim as B
+    from mscpu import slim as SL
+    from mscpu.run import build_structs_payload, slim_ukeys
+
+    d = B.build_arrays(synth_ce_table())
+    neutrals = np.array([90.0, float("nan"), 50.0])
+    B.write_slim(d, neutrals, str(tmp_path))
+    S = SL.load_slim(str(tmp_path))
+
+    T = {"key14": np.array([d["keys"][j] for j in d["key_idx"]]),
+         "prec": d["prec"],
+         "adduct": np.array(d["adduct_str"])}
+    want, *_ = build_structs_payload(T, [0, 2])
+    assert slim_ukeys(S) == want == ["K1", "K2", "K3"]
