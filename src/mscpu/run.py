@@ -88,7 +88,10 @@ def load_table(path: str, train: bool = True) -> dict:
     tens of seconds with no heartbeat and died 4x at the same age. Per-batch
     prints land between C calls so the next death has a location.
     """
-    import pyarrow.parquet as pq
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:
+        raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
     cols = TRAIN_COLS if train else ["molecule_id", "precursor_mz", "adduct",
                                      "ms2_mzs", "ms2_normalized_intensities"]
     pf = pq.ParquetFile(path, memory_map=True)
@@ -175,7 +178,10 @@ def _load_ce_column(path, n):
     """Optional collision-energy column (R2 CE band). Never raises: a
     missing/unreadable column degrades to all-None (engine falls back)."""
     try:
-        import pyarrow.parquet as pq
+        try:
+            import pyarrow.parquet as pq
+        except ImportError:
+            raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
         t = pq.read_table(path, columns=["collision_energy_ev"])
         col = t.column(0).to_pylist()
         if len(col) != n:
