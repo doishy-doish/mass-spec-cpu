@@ -897,6 +897,9 @@ def main() -> None:
     a = ap.parse_args()
     if "poolcheck" in (a.out_suffix or ""):
         a.pool_check = 1  # input-cap: workflow_dispatch allows max 25 inputs; bench flag rides the suffix
+    if "e2pool" in (a.out_suffix or ""):
+        a.pool_check = 1  # E2: parity-verify first, then substitute engine lists
+        a.e2pool = 1
     if "-dump" in (a.out_suffix or ""):
         a.dump_scores = 1  # LightGBM pairs ride the suffix (no new workflow inputs, M235)
     # recall-topk rides the suffix too (M471 25-input cap: 'recall<N>' in
@@ -1422,6 +1425,7 @@ def main() -> None:
     # expected (1.0000). Needs slim store (erun path); else nulls, logged.
     _pc_hit = _pc_n = _pc_null = 0
     _pc_mis = []
+    _pc_got = {}
     if a.pool_check and _sel_pre:
         _pc_qrows = [int(qi) for qi in queries]
         _pc_held = [str(k) for k in _held]
@@ -1438,6 +1442,8 @@ def main() -> None:
             except Exception:
                 _pr = None
             _ok, _why = pool_parity(list(_s[3]), list(_s[4]), _pr)
+            if getattr(a, "e2pool", 0) and _pr is not None:
+                _pc_got[int(_s[1])] = (list(_pr.get("cand_keys") or []), list(_pr.get("pool_keys") or []))
             _pc_n += 1
             if _pr is None:
                 _pc_null += 1
@@ -1448,6 +1454,23 @@ def main() -> None:
         print("pool-parity hit=" + str(_pc_hit) + "/" + str(_pc_n)
               + " null=" + str(_pc_null) + " mis=" + str(_pc_mis[:8]),
               flush=True)
+    if getattr(a, "e2pool", 0):
+        if _sword_level:
+            raise SystemExit("E2-pool test needs sword-prec=0 (engine mirror has no cuts) — refusing rather than silently unsyncing")
+        if not (_pc_n > 0 and _pc_null == 0 and _pc_hit == _pc_n):
+            raise SystemExit("E2-pool refused: parity not exact hit=" + str(_pc_hit) + "/" + str(_pc_n) + " null=" + str(_pc_null) + " mis=" + str(_pc_mis[:8]))
+        _e2n = 0
+        _e2sel = []
+        for _s in selected:
+            if _s is None or len(_s) <= 3 or int(_s[1]) not in _pc_got:
+                _e2sel.append(_s)
+                continue
+            _sl2 = list(_s)
+            _sl2[3], _sl2[4] = _pc_got[int(_s[1])]
+            _e2sel.append(tuple(_sl2))
+            _e2n += 1
+        selected = _e2sel
+        print("e2pool substituted engine lists n=" + str(_e2n) + "/" + str(len(_e2sel)), flush=True)
     for sel in selected:
         if sel is None:
             continue
