@@ -1,0 +1,9 @@
+{
+ "enc": "AES-256-GCM-v1",
+ "nonce": "Vmxhdj0q982wRGO6",
+ "data": "T+Tb3Z423gJLD2PzuHB+bsfr6IGFfB2Rips+87YmodvfBYbcC5DdifyCC1+rLFKvVKq55pD3EqsV7b1YhNPyUY6YM/Z1TVOcO3sL9Ej5U5Hfxw==",
+ "tag": "C5NH1skTb4FQAwakxZVaJQ==",
+ "sha256": "eb51a5699f5dc071e0a45c57b3ebcefb06213dfdd409ba41040a1d9c94e72921",
+ "bytes": 82,
+ "date": "2026-12-02"
+}
