@@ -188,7 +188,7 @@ jobs:
         if: ${{ inputs.task == 'train-fp' }}
         timeout-minutes: 75
         run: PYTHONPATH=src python scripts/train_fp.py --train data/train.parquet --engine rust-bitvec/target/release/binvec --out data/fp_mlp.bin --metrics results/train-fp.json
-      - name: upload fp weights artifact (M471: artifact BEFORE git — runner death must never lose weights)
+      - name: "upload fp weights artifact (M471: artifact BEFORE git — runner death must never lose weights)"
         if: ${{ inputs.task == 'train-fp' }}
         uses: actions/upload-artifact@v4
         with:
@@ -213,7 +213,7 @@ jobs:
           mkdir -p scratch/pairs
           for f in results/*dump*.json; do [ -e "$f" ] || continue; node scripts/scramble.mjs decrypt "$f" --out "scratch/pairs/$(basename $f)"; done
           PYTHONPATH=src python scripts/train_lgbm.py --glob 'scratch/pairs/*.json' --out results/train-lgbm.json --model data/lgbm_model.txt
-      - name: upload lgbm weights artifact (M471: artifact BEFORE git)
+      - name: "upload lgbm weights artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'train-lgbm' }}
         uses: actions/upload-artifact@v4
         with:
@@ -412,7 +412,7 @@ jobs:
       - name: run predict
         if: ${{ inputs.task == 'predict' }}
         run: PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict.json
-      - name: upload results artifact (M471: results survive even if the git commit below fails)
+      - name: "upload results artifact (M471: results survive even if the git commit below fails)"
         if: ${{ always() && inputs.task != 'gates' }}
         uses: actions/upload-artifact@v4
         with:
