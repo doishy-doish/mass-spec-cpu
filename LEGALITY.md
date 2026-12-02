@@ -42,6 +42,19 @@ may update the timeline/rules.
       the CURRENT committed binary+store before every scored submission
       (stale-artifact submits are the classic silent zero). [OWNER: submission boarding]
 
+## Python bare minimum (A3 single-engine law — ENGINE-SWAP 2026-11-22, user order)
+- [ ] Rust owns ALL compute: clean/quantize/encode/Morgan/channels/funnel/fusion/
+      rank/neutrals/structs (rust-bitvec sengine/structs + rust-chem).
+- [ ] Python keeps ONLY: parquet load, mask splits, pool shortlists (numpy bisect),
+      snake-draft sharding, output assembly, heartbeats, submission-spec (metric.py).
+- [ ] No RDKit anywhere. No Python backup of any channel math. Deleted modules
+      (`spectra`, `binary`, `chem`, `fingerprints`, `rust_score`) stay deleted.
+- [ ] Guard: `tests/test_single_engine.py` runs in gates — red means the change is
+      wrong, never the test. Standard: `tools/ENGINE_STANDARD.md`.
+- [ ] Reference/oracle scripts (e.g. `scripts/build_slim.py`, `scripts/heartbeat.py`)
+      are NOT compute — builders, test oracles, and heartbeat logging are allowed
+      and explicitly listed above. Production compute still ships in Rust.
+
 ## Change verdicts (append-only; newest first)
 - 2026-12-02 `binvec build-slim` (Rust port of scripts/build_slim.py):
   LEGAL. Own code; new deps (parquet/arrow crates) are Apache/MIT, free,
