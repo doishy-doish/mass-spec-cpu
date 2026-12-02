@@ -36,6 +36,8 @@ import os
 import subprocess
 import sys
 
+import heartbeat as HB
+
 import numpy as np
 
 try:
@@ -127,6 +129,7 @@ def build_arrays(table) -> dict:
         ce_col = table.column("collision_energy_ev").to_pylist()
     except Exception:
         ce_col = [None] * n
+    HB.mark("columns_loaded", rows=n)
 
     adducts = sorted(set(str(a) for a in adduct))
     insts = sorted(set(str(t) for t in inst))
@@ -140,6 +143,8 @@ def build_arrays(table) -> dict:
     key_inst_list: list = []  # per key: first-occurrence instrument enum
     key_first_list: list = []  # per key: first row index
     for i, k in enumerate(key14):
+        if (i + 1) % 500000 == 0:
+            HB.mark("keys_indexed", i=i + 1, rows=n)
         j = key_index.get(k)
         if j is None:
             j = len(keys)
@@ -156,6 +161,8 @@ def build_arrays(table) -> dict:
     int_parts: list = []
     off = 0
     for i in range(n):
+        if (i + 1) % 500000 == 0:
+            HB.mark("spectra_packed", i=i + 1, rows=n)
         m = np.ascontiguousarray(mzs_col[i], dtype=np.float64)
         v = np.ascontiguousarray(ints_col[i], dtype=np.float64)
         assert m.shape == v.shape, f"row {i}: m/z/intensity length mismatch"
@@ -243,11 +250,22 @@ def main() -> None:
     ap.add_argument("--rust-bin", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    st = os.stat(a.train)
-    table = pq.read_table(a.train, columns=COLS)
-    d = build_arrays(table)
-    neutrals = fetch_neutrals(a.rust_bin, d["keys"], d["key_idx"], d["prec"], d["adduct_str"])
-    manifest = write_slim(d, neutrals, a.out)
+    hb = HB.Heartbeat(every=20.0, tag="build_slim")
+    hb.start()
+    try:
+        st = os.stat(a.train)
+        HB.mark("start", train=a.train, bytes=st.st_size)
+        table = pq.read_table(a.train, columns=COLS)
+        HB.mark("parquet_read", rows=table.num_rows)
+        d = build_arrays(table)
+        del table
+        HB.mark("arrays_built", keys=len(d["keys"]), mz_values=int(d["mz_all"].shape[0]))
+        neutrals = fetch_neutrals(a.rust_bin, d["keys"], d["key_idx"], d["prec"], d["adduct_str"])
+        HB.mark("neutrals_done", keys=len(d["keys"]))
+        manifest = write_slim(d, neutrals, a.out)
+        HB.mark("slim_written", out=a.out)
+    finally:
+        hb.stop()
     manifest["source"] = {"bytes": st.st_size, "mtime": st.st_mtime}
     with open(os.path.join(a.out, "manifest.json"), "w") as f:
         json.dump(manifest, f)
