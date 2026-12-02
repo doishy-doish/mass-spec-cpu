@@ -1,4 +1,4 @@
-"""run.py — thin launcher for the single Rust retrieval engine (sengine).
+"""run.py â thin launcher for the single Rust retrieval engine (sengine).
 
 Python owns: parquet load, mask splits, pool shortlists (numpy bisect),
 snake-draft sharding, output assembly, heartbeats, submission schema.
@@ -33,11 +33,11 @@ VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw
             "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc"]
 
 # CONSENSUS (parallel poll, 2026-11-25, weighted 2026-12-02): weighted RRF
-# across the six orthogonal computed evidence axes. Scoring only — the pool
+# across the six orthogonal computed evidence axes. Scoring only â the pool
 # is untouched, so U_recall is intact by construction (fusion, never veto).
 # Members exclude phonebook spectra (lib/bin/frag), dead fp, legacy fusions
 # (z/rrf/...) and the lgbm hand-set blends (their inputs are already members
-# — no double count). Weights from -t2c50 bench (cleav .4418 / analog .1696 /
+# â no double count). Weights from -t2c50 bench (cleav .4418 / analog .1696 /
 # mass .1019 / gate .0548 / entw .0548 / stein .0154): cleav+analog lead,
 # tail members down-weighted so 4 noisy votes cannot outvote cleav 4:1.
 # Unweighted RRF scored cons=0.0747 vs cleav=.4418 on the same n=50.
@@ -210,7 +210,7 @@ def _sigterm_loud(signum, frame):
     """Host asked us to die: kill our child, scream state, then go.
 
     Bare os._exit orphans the engine + fork workers and pins Complete
-    job (the -n10e 39-min UI wall) — terminate the child first so the
+    job (the -n10e 39-min UI wall) â terminate the child first so the
     runner can finish cleanup.
     """
     try:
@@ -251,7 +251,7 @@ class _Engine:
                                   stderr=subprocess.DEVNULL)
         params = {"qpeak": qpeak, "qloss": qloss}
         if store is not None:
-            # E1: engine-owned store — the engine resolves library + query
+            # E1: engine-owned store â the engine resolves library + query
             # spectra from slim itself; no preload chunks cross the pipe.
             params["store"] = str(store)
         if held:
@@ -335,7 +335,7 @@ def build_preload_chunks(lib_by_key: dict, Tlib: dict, key2smi: dict,
     tolist/J dumps still happen ONCE per run here, not per query:
     per-query messages carry keys only. Sorted key order for determinism.
 
-    GENERATOR (M207): yields one chunk line at a time — build one, send
+    GENERATOR (M207): yields one chunk line at a time â build one, send
     one, drop it. Never materialize the full library in the parent.
     """
     keys = sorted(lib_by_key)
@@ -373,7 +373,7 @@ def build_preload_chunks_slim(lib_by_key: dict, S: dict, key2smi: dict,
     """Slim-store preload chunks (same wire format as build_preload_chunks).
 
     Spectra come from the flat mz_all/int_all buffers (views -> tolist per
-    touched row only — the full table is never materialized). CE from the
+    touched row only â the full table is never materialized). CE from the
     flat ce array (NaN -> None). Bit-identical JSON to the parquet path for
     the same rows: same floats, same order, same key sort.
     """
@@ -404,7 +404,7 @@ def build_preload_chunks_slim(lib_by_key: dict, S: dict, key2smi: dict,
 def subset_lib(lib_by_key: dict, keys) -> dict:
     """Library rows for exactly these keys (M211).
 
-    Keys absent from lib_by_key stay absent — the engine skips unknown keys,
+    Keys absent from lib_by_key stay absent â the engine skips unknown keys,
     so a subset preload scores identically to a full one (tested).
     """
     return {k: lib_by_key[k] for k in keys if k in lib_by_key}
@@ -457,7 +457,7 @@ def build_engine_query(qrec: dict, cand_keys, pool_keys,
                        qi: int, qnm=None) -> dict:
     """Pure builder for one sengine query, protocol v2 (no binary, testable).
 
-    Keys only — the engine owns the prepared library table from preload.
+    Keys only â the engine owns the prepared library table from preload.
     Same signature shape as v1 minus the table arguments.
     """
     qm = nh.asarray_f64(qrec["mzs"])
@@ -480,7 +480,7 @@ def build_engine_query_erun(qi: int, cand_keys, pool_keys, qnm=None) -> dict:
 
     The engine resolves the query spectrum (slim row qi) and every cand/pool
     key's spectra from its own store (params.store). Bit-identical scoring
-    input to build_engine_query for the same rows — the floats never cross
+    input to build_engine_query for the same rows â the floats never cross
     the pipe, so there is nothing to drift. No binary, testable.
     """
     return {"qrow": int(qi),
@@ -564,7 +564,7 @@ def sword_cut_cands(cand_keys, key2prec, qprec, ppm=8.5) -> tuple:
 
     Returns (kept, n0, n1, fb). Empty-after-cut falls back to uncut (recall
     lock); unknown-prec keys (missing/NaN) are never cut. Pure: no _SE, no
-    engine — unit-testable. Analog pool untouched (SWORD-1 pool cut collapsed
+    engine â unit-testable. Analog pool untouched (SWORD-1 pool cut collapsed
     analog 0.17->0.08 on -n50s1: the pool IS the analog channel's working set).
     """
     cand_keys = list(cand_keys)
@@ -605,7 +605,7 @@ def sword_cut_ce(cand_keys, key2ce, qce) -> tuple:
 
     Returns (kept, n0, n1, fb). Unknown query CE -> no-op; unknown key CE
     kept, never cut (same recall-safety rule as unknown-prec); empty-after
-    falls back to uncut. Pure: no _SE, no engine — unit-testable.
+    falls back to uncut. Pure: no _SE, no engine â unit-testable.
     """
     cand_keys = list(cand_keys)
     n0 = len(cand_keys)
@@ -657,7 +657,7 @@ def select_task(task):
     hi = nh.searchsorted(_SE["masses"], qnm + tol, side="right")
     if hi <= lo:
         return None
-    cand_keys = [str(k) for k in _SE["skeys"][lo:hi].tolist()]
+    cand_keys = [str(k) for k in _SE["skeys"][lo:hi]]
     cand_set = set(cand_keys)
     # analog pool: precursor +-50 Da library window, excluding candidates,
     # nearest-first (mirrors the old bisect + dist sort; engine funnels it)
@@ -782,7 +782,7 @@ def _cleanup_engine():
 
     An unclosed engine pipe orphans the rust child and pins the runner's
     Complete job behind a step that already failed (the -n10e 39-min UI
-    wall shape). SIGTERM goes through _sigterm_loud instead — atexit
+    wall shape). SIGTERM goes through _sigterm_loud instead â atexit
     never runs on os._exit.
     """
     try:
@@ -805,7 +805,7 @@ def score_one(sel, engine):
     qpos, qi, total, cand_keys, pool_keys, prec_q, tsel = sel
     V_ = _SE["variants"]
     if _SE.get("erun"):
-        # E1: row-ref + keys only — the engine owns the spectra.
+        # E1: row-ref + keys only â the engine owns the spectra.
         qmsg = build_engine_query_erun(qi, cand_keys, pool_keys,
                                        _SE["qnm"].get(qi))
     else:
@@ -822,7 +822,7 @@ def score_one(sel, engine):
     row, ranked_z, swap = assemble_row(out, truth, qi, V_)
     # LGBM pairs: one compact record per query (keys + labels + channel
     # score lists in cand_keys order). TTA multi-attempt path has no cols
-    # (ranked-list fusion only) so those queries contribute nothing — noted.
+    # (ranked-list fusion only) so those queries contribute nothing â noted.
     try:
         _dp = _SE.get("dump_pairs")
         if _dp is not None:
@@ -851,7 +851,7 @@ def score_one(sel, engine):
             + " tsel=" + ("%.0f" % tsel)
             + " tm=" + ",".join("%.0f" % t for t in (out.get("timing") or [])))
     print(line, flush=True)  # HEARTBEAT: parent prints as it scores
-    # GOOD-PROBE: surface the v8 rank-1-by-mass swap signal (was discarded —
+    # GOOD-PROBE: surface the v8 rank-1-by-mass swap signal (was discarded â
     # old probes could never see the mass channel they were sent to check).
     return (qi, row, len(cand_keys), ranked_z, line, swap)
 
@@ -988,7 +988,7 @@ def main() -> None:
             sf.write("STARTED mask=" + str(a.mask) + " shard=" + str(a.shard) + "\n")
     except Exception:
         pass
-    # PROBE-V2: engine preflight — fail loud in seconds if the build step
+    # PROBE-V2: engine preflight â fail loud in seconds if the build step
     # produced no binary, instead of dying after LOAD with FileNotFoundError.
     _bin_ok = os.path.isfile(a.rust_bin) and os.access(a.rust_bin, os.X_OK)
     try:
@@ -1038,7 +1038,7 @@ def main() -> None:
         if _legacy_pb or _legacy_t2:
             print("ARM-LEGACY-WARN suffix=" + _sfx + " implies arm="
                   + ("pb" if _legacy_pb else "t2")
-                  + " but --arm=blind; honoring suffix this run — "
+                  + " but --arm=blind; honoring suffix this run â "
                   + "pass --arm explicitly next time", flush=True)
     if _arm == "t2" and a.mask != "class2":
         raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ")")
@@ -1064,7 +1064,7 @@ def main() -> None:
     # the per-run call is qnm-only (empty ktable, tiny payload). Same qnm
     # math (Rust adduct table), none of the 2.5M-row JSON.
     if S is not None:
-        # Slim: qnm needs queries only — never build the 2.5M-row payload
+        # Slim: qnm needs queries only â never build the 2.5M-row payload
         # lists. (Same sq shape as build_structs_payload; neutrals ship in S.)
         sq = [{"qi": int(qi), "prec": float(T["prec"][int(qi)]),
                "adduct": str(T["adduct"][int(qi)])} for qi in queries]
@@ -1108,37 +1108,39 @@ def main() -> None:
             except Exception as _e:
                 print("adduct-retry skipped (" + str(_e)[:120] + ")", flush=True)
     # struct arrays, stable-sorted by neutral (deterministic tie order).
-    # M198: structs emits null for keys with no known-adduct spectra — NaN
+    # M198: structs emits null for keys with no known-adduct spectra â NaN
     # sorts last and matches no ppm window (honest exclusion, never KeyError).
     def _neutral(k):
         nk = neutrals.get(k)
         return float(nk) if (nk is not None and nk == nk) else float("nan")
-    skeys_all = np.array(ukeys)
-    sneu_all = np.array([_neutral(k) for k in ukeys], dtype=np.float64)
-    sord = np.argsort(sneu_all, kind="stable")
-    skeys, masses = skeys_all[sord], sneu_all[sord]
+    skeys_all = [str(k) for k in ukeys]
+    sneu_all = [_neutral(k) for k in ukeys]
+    sord = nh.argsort_stable(sneu_all)
+    skeys = [skeys_all[i] for i in sord]
+    masses = [float(sneu_all[i]) for i in sord]
     # E1 debugger: the count line that would have screamed on the RED canary
     # (skeys=0 -> silent all-zero JSON + probe RED). Zero keys with a loaded
-    # store is never legitimate — fail loud, never run leaky/empty.
+    # store is never legitimate â fail loud, never run leaky/empty.
     print("skeys built n=" + str(len(skeys)) + " ukeys=" + str(len(ukeys)), flush=True)
     _audit_phase("skeys")
     if S is not None and len(skeys) == 0:
-        raise SystemExit("E1-EMPTY-SKEYS: slim store gave zero selection keys — refusing silent all-zero run")
+        raise SystemExit("E1-EMPTY-SKEYS: slim store gave zero selection keys â refusing silent all-zero run")
 
-    # lib_by_key, fully vectorized (no per-row .at loop over ~2.5M rows).
+    # lib_by_key, grouped (no per-row .at loop over ~2.5M rows).
     # Slim path: key_idx ships IN the store (builder assigned it), so no
-    # np.unique over 2.5M strings — straight int grouping. Same mapping.
-    lib_arr = np.asarray(library, dtype=np.int64)
+    # np.unique over 2.5M strings â straight int grouping. Same mapping.
+    lib_arr = nh.asarray_i64(library)
     lib_by_key = {}
     if S is not None:
         _ki = S["key_idx"]
         _keys = S["keys"]
         if len(lib_arr):
-            srt = np.argsort(_ki[lib_arr], kind="stable")
-            sk = _ki[lib_arr][srt]
-            bounds = np.flatnonzero(np.r_[True, sk[1:] != sk[:-1], True])
+            _kilib = [int(_ki[int(i)]) for i in lib_arr]
+            srt = nh.argsort_stable(_kilib)
+            sk = [_kilib[i] for i in srt]
+            bounds = nh.bounds_of_sorted(sk)
             for b, e in zip(bounds[:-1], bounds[1:]):
-                lib_by_key[_keys[int(sk[b])]] = lib_arr[srt[b:e]].tolist()
+                lib_by_key[_keys[int(sk[b])]] = [lib_arr[srt[i]] for i in range(b, e)]
         # key2smi: first occurrence per key (builder recorded it).
         key2smi = {str(k): str(v) for k, v in S["smiles"].items()}
         # I6: first-occurrence instrument per key (builder recorded it).
@@ -1146,37 +1148,39 @@ def main() -> None:
         key2inst = {str(S["keys"][ki]): str(_inst_tab[int(v)])
                     for ki, v in enumerate(S["key_inst"].tolist())}
     else:
-        codes, inv = np.unique(T["key14"], return_inverse=True)
+        codes, inv = nh.unique_with_inverse(nh.aslist(T["key14"]))
         if len(lib_arr):
-            srt = np.argsort(inv[lib_arr], kind="stable")
-            sk = inv[lib_arr][srt]
-            bounds = np.flatnonzero(np.r_[True, sk[1:] != sk[:-1], True])
+            _invlib = [inv[int(i)] for i in lib_arr]
+            srt = nh.argsort_stable(_invlib)
+            sk = [_invlib[i] for i in srt]
+            bounds = nh.bounds_of_sorted(sk)
             for b, e in zip(bounds[:-1], bounds[1:]):
-                lib_by_key[str(codes[sk[b]])] = lib_arr[srt[b:e]].tolist()
+                lib_by_key[str(codes[sk[b]])] = [lib_arr[srt[i]] for i in range(b, e)]
         # key2smi: first occurrence per key (matches groupby().iloc[0])
-        _, fidx = np.unique(inv, return_index=True)
+        _first = nh.unique_first_indices(inv)
+        fidx = [_first[v] for v in codes]
         key2smi = {str(codes[inv[i]]): str(T["smiles"][int(i)]) for i in fidx}
         # I6: first-occurrence instrument per key + per-query instrument (pool re-rank only).
         key2inst = {str(codes[inv[i]]): str(T["instrument"][int(i)]) for i in fidx}
 
     # TRUE-CLASS2 (-t2): held keys preload as metadata-only candidates
-    # (specs=[], neutral+SMILES kept) — strip holds on rows, tin stays 0.
+    # (specs=[], neutral+SMILES kept) â strip holds on rows, tin stays 0.
     # M254: slim path fills spectra for any touched key (ensure_key), which
-    # would leak held spectra — refuse fail-fast, never run leaky.
+    # would leak held spectra â refuse fail-fast, never run leaky.
     # B1 (M1259): t2 rides every path now. Held keys preload as metadata-only
     # candidates (specs=[], neutral+SMILES kept); the engine held-set refuses
     # ensure_key fills, so slim matches parquet (absent rows = absent spectra).
-    # erun+slim stays refused (engine-owned store cannot stage metadata-only yet — owed v2).
-    # M1266: sub stages NO metadata — novelty contract (truth undiscoverable);
+    # erun+slim stays refused (engine-owned store cannot stage metadata-only yet â owed v2).
+    # M1266: sub stages NO metadata â novelty contract (truth undiscoverable);
     # metadata truth is mass-rankable, which broke the class3 mrr==0 gate.
     _erun_slim = bool(a.erun and S is not None)
     if _t2 and a.mask == "class2":
         if _erun_slim:
-            raise SystemExit("true-class2 (-t2) refused on erun+slim (metadata-only staging owed) — erun=0 or parquet path")
+            raise SystemExit("true-class2 (-t2) refused on erun+slim (metadata-only staging owed) â erun=0 or parquet path")
         V.with_metadata_keys(lib_by_key, _held)
     if _arm == "sub" and a.mask == "class3":
         if _erun_slim:
-            raise SystemExit("sub arm refused on erun+slim (metadata-only staging owed) — erun=0 or parquet path")
+            raise SystemExit("sub arm refused on erun+slim (metadata-only staging owed) â erun=0 or parquet path")
     # SNAKE-DRAFT: balance shards by ppm pool size (slowest shard = fleet wall)
     if a.shards > 1 and len(queries) > 1:
         qcosts = []
@@ -1201,14 +1205,14 @@ def main() -> None:
         queries = queries[a.shard::a.shards]
 
     # analog-pool lookup array: precursor-sorted first-spectrum per library key.
-    # M255: true-class2 metadata keys map to [] (no spectra) — skipped here;
+    # M255: true-class2 metadata keys map to [] (no spectra) â skipped here;
     # the pool is spectra-only by definition, truth ranks via cands.
     _prec_pairs = [(float(T["prec"][js[0]]), k) for k, js in lib_by_key.items() if js]
     _prec_pairs.sort(key=lambda t: t[0])
     lib_precs = [p for p, _ in _prec_pairs]
     lib_pkeys = [k for _, k in _prec_pairs]
 
-    key2neutral = {str(k): float(v) for k, v in zip(skeys.tolist(), masses.tolist())}
+    key2neutral = {str(k): float(v) for k, v in zip(nh.aslist(skeys), nh.aslist(masses))}
     # SWORD-1b: first-occurrence precursor per key (mirrors key2inst
     # convention; NaN precisions skipped so unknown-prec candidates are
     # never cut). Transient dict, freed with T after precompute.
@@ -1255,12 +1259,12 @@ def main() -> None:
               "dump_scores": 1.0 if _dump else 0.0}
     # M211: select FIRST from small arrays, preload ONLY the union of keys
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
-    # copies (parent tables + engine raw table) exceed the 16GB runner —
+    # copies (parent tables + engine raw table) exceed the 16GB runner â
     # peak must be one full copy (transient load), steady small + small.
     qset = set(int(qi) for qi in queries)
     if S is not None:
         from . import slim as _SLmod
-        _SE.update(skeys=np.array([str(k) for k in skeys.tolist()]),
+        _SE.update(skeys=[str(k) for k in nh.aslist(skeys)],
                    masses=masses, qnm=qnm, ppm=a.ppm,
                    lib_precs=lib_precs, lib_pkeys=lib_pkeys,
                    qmzs={qi: _SLmod.row_spec(S, int(qi))[0] for qi in qset},
@@ -1277,7 +1281,7 @@ def main() -> None:
                    formula_ppm=float(a.formula_ppm or 0.0),
                    shard=a.shard, variants=VARIANTS)
     else:
-        _SE.update(skeys=np.array([str(k) for k in skeys.tolist()]),
+        _SE.update(skeys=[str(k) for k in nh.aslist(skeys)],
                    masses=masses, qnm=qnm, ppm=a.ppm,
                    lib_precs=lib_precs, lib_pkeys=lib_pkeys,
                    qmzs={qi: T["mzs"][qi] for qi in qset},
@@ -1388,7 +1392,7 @@ def main() -> None:
     # SWORD-1b: candidate cut applied parent-side before union (see above).
     _truths = [str(_SE["qkey"][int(_qi)]) for _, _qi, _ in tasks]
     # M255b: tin counts SPECTRA (keys with >=1 library row), not preload
-    # candidacy — metadata-only true-class2 keys ([]) must not count, or the
+    # candidacy â metadata-only true-class2 keys ([]) must not count, or the
     # -t2 probe's tin==0 gate reads a correct run as a leak. Strip arms have
     # no [] entries, so their semantics are byte-identical.
     _tin = sum(1 for _t in _truths if sub.get(_t))
@@ -1405,7 +1409,7 @@ def main() -> None:
             _la_cand.update(str(_k) for _k in _s[3])
             _la_pool.update(str(_k) for _k in _s[4])
         _la_sk = _SE.get("skeys")
-        _la_skeys = set(str(_k) for _k in _la_sk.tolist()) if _la_sk is not None else set()
+        _la_skeys = set(str(_k) for _k in nh.aslist(_la_sk)) if _la_sk is not None else set()
         _la_c = {"skeyset": 0, "cand": 0, "pool": 0, "libspec": 0, "libmeta": 0, "subspec": 0, "submeta": 0}
         _la_rows = []
         for _t in _truths:
@@ -1453,7 +1457,7 @@ def main() -> None:
                      held=_held_send)
     _ENGINE_REF = engine
     if _SE["erun"]:
-        # E1: engine resolves spectra from its own store — zero preload
+        # E1: engine resolves spectra from its own store â zero preload
         # chunks, zero per-query spectra JSON. Selection stays Python-side
         # (keys only per query); the swap gate is parity +-0.00 on the bench.
         nchunks = 0
@@ -1572,7 +1576,7 @@ def main() -> None:
             pass
     if getattr(a, "e2pool", 0):
         if _sword_level:
-            raise SystemExit("E2-pool test needs sword-prec=0 (engine mirror has no cuts) — refusing rather than silently unsyncing")
+            raise SystemExit("E2-pool test needs sword-prec=0 (engine mirror has no cuts) â refusing rather than silently unsyncing")
         if not (_pc_n > 0 and _pc_null == 0 and _pc_hit == _pc_n):
             raise SystemExit("E2-pool refused: parity not exact hit=" + str(_pc_hit) + "/" + str(_pc_n) + " null=" + str(_pc_null) + " mis=" + str(_pc_mis[:8]))
         _e2n = 0
@@ -1592,10 +1596,10 @@ def main() -> None:
             continue
         # Q7 TTA: self + neighbor-adduct qnms, RRF-fused per variant.
         # OWN-KEY HONESTY (M1260/M1261): strip-blind class2 only. The query own key
-        # must not ride as a candidate — erun store / slim ensure_key would fill
+        # must not ride as a candidate â erun store / slim ensure_key would fill
         # its spectra and lib self-matches at 1.0 (tin==0 is blind to it).
         # pb/t2/sub/cross keep candidacy (overlap-by-design / metadata-only /
-        # unaudited — untouched). Non-erun paths unaffected (absent keys skip).
+        # unaudited â untouched). Non-erun paths unaffected (absent keys skip).
         if _SE.get("ownkey_strip"):
             _own = str((_SE.get("qkey") or {}).get(int(sel[1]), ""))
             if _own:
@@ -1767,9 +1771,9 @@ def main() -> None:
             print("sub arm molecules=" + str(_sub_nmol) + " mrr_sub_z=" + ("%.4f" % _sub_mrr)
                   + " violations=" + str(len(_sub_viol)), flush=True)
             if _sub_viol:
-                raise SystemExit("SUB-ARM submission INVALID violations="+str(len(_sub_viol))+" e.g. "+str(_sub_viol[0])[:160]+" — submission.csv would be rejected; fail loud, never ship blind")
+                raise SystemExit("SUB-ARM submission INVALID violations="+str(len(_sub_viol))+" e.g. "+str(_sub_viol[0])[:160]+" â submission.csv would be rejected; fail loud, never ship blind")
             if _sub_nmol == 0:
-                raise SystemExit("SUB-ARM scored 0 molecules — the stage measured nothing; fail loud")
+                raise SystemExit("SUB-ARM scored 0 molecules â the stage measured nothing; fail loud")
         except Exception as _se:
             print("sub scoring skipped (" + str(_se)[:120] + ")", flush=True)
 
@@ -1780,7 +1784,7 @@ def main() -> None:
     qidx: list = []
     swaps: list = []
     for qi, row, plen, ranked, line, swap in results:
-        pools.append(int(plen))  # M201: searchsorted yields int64 — json can't serialize it
+        pools.append(int(plen))  # M201: searchsorted yields int64 â json can't serialize it
         for v in VARIANTS + ["cons"]:
             rrs[v].append(row.get(v, 0.0))
         if ranked is not None:
@@ -1793,8 +1797,8 @@ def main() -> None:
 
     # TANIMOTO-LENS (test-side only, never retrieval): per-query Tanimoto of
     # z rank-1..25 SMILES vs truth SMILES, via quality.py (same Morgan bits
-    # the engine scores). Means only in JSON. Cost ~µs-molecule (measured
-    # 1.5µs fp + 7.4µs Tanimoto per pair in mirror harness).
+    # the engine scores). Means only in JSON. Cost ~Âµs-molecule (measured
+    # 1.5Âµs fp + 7.4Âµs Tanimoto per pair in mirror harness).
     _tq_top1 = _tq_best = 0.0
     _tq_hit08 = _tq_n = 0
     _tq_cache: dict = {}
@@ -1816,7 +1820,7 @@ def main() -> None:
     # queries, seeded default_rng (deterministic). Adjudication is
     # real-vs-shuffled, never real-vs-rhetoric. Universe = pool keys with
     # known SMILES (what the engine could rank); held non-truth pool keys
-    # have no SMILES parent-side and are excluded — documented, not hidden.
+    # have no SMILES parent-side and are excluded â documented, not hidden.
     _sel_by_qi: dict = {}
     try:
         for _s in selected:
