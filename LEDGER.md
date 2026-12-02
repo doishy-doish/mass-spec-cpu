@@ -169,7 +169,7 @@ different analytes, but the methods rhyme:
 - gates 46945594437 SUCCESS on `40dd215` (load debugger, test-only).
 - gates 46962292203 SUCCESS on `bc793d9` (dummy part-stress aboard — 5 synthetic tests green inside gates).
 - -nhcut8/8b INFRA (host shutdown pre-compute, twice; suffixes burned, never reused). k8 live canary still owed.
-- -sub10 NO VERDICT: run 46962297558 cancelled at run-mask step (externally; never ran, nothing committed). Re-fire owed as `-sub11`.
+- -sub10 NO VERDICT: run 46962297558 (#376) cancelled at run-mask step (externally; setup ran clean 2m45s, mask never started, nothing committed). cpu.yml has NO concurrency group, so not platform auto-cancel — cancelled by hand or outside actor. Re-fire owed as `-sub11`.
 - canaries -nhcut2..7 GREEN-zeros (parity proofs, ~3min each).
 - -load200/-load201 INFRA (host shutdown 34s into run mask, log-proven, no verdict).
 - -load202 INFRA-DEAD 2026-12-02: run 46947250630 FAILURE after 46m07s (mask 45m10s, no verdict): hosted runner lost communication. CORRECTED (M1331, v14): sick host (~20x degraded), not heavy path — noslim3 rate stands. Owed: stage metadata-only erun or keep paying bulk walls + host risk.
