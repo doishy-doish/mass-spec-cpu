@@ -244,7 +244,7 @@ def _mem_watch(stop, interval=20.0):
 class _Engine:
     """Persistent sengine worker: preload once, then one JSON line per query."""
 
-    def __init__(self, bin_path, qpeak=0.05, qloss=0.01, fusion=None, store=None):
+    def __init__(self, bin_path, qpeak=0.05, qloss=0.01, fusion=None, store=None, held=None):
         self.p = subprocess.Popen([bin_path, "sengine"], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, bufsize=1,
                                   stderr=subprocess.DEVNULL)
@@ -253,6 +253,8 @@ class _Engine:
             # E1: engine-owned store — the engine resolves library + query
             # spectra from slim itself; no preload chunks cross the pipe.
             params["store"] = str(store)
+        if held:
+            params["held"] = [str(k) for k in held]
         params.update(FUSION_DEFAULTS)
         params.update(fusion or {})
         self.p.stdin.write(json.dumps({"params": params}) + "\n")
@@ -900,6 +902,8 @@ def main() -> None:
     if "e2pool" in (a.out_suffix or ""):
         a.pool_check = 1  # E2: parity-verify first, then substitute engine lists
         a.e2pool = 1
+    if "noslim" in (a.out_suffix or ""):
+        a.slim_dir = "none"  # force parquet path (sub-arm reference runs; M1259)
     if "-dump" in (a.out_suffix or ""):
         a.dump_scores = 1  # LightGBM pairs ride the suffix (no new workflow inputs, M235)
     # recall-topk rides the suffix too (M471 25-input cap: 'recall<N>' in
@@ -1128,11 +1132,18 @@ def main() -> None:
     # (specs=[], neutral+SMILES kept) — strip holds on rows, tin stays 0.
     # M254: slim path fills spectra for any touched key (ensure_key), which
     # would leak held spectra — refuse fail-fast, never run leaky.
+    # B1 (M1259): t2/sub ride every path now. Held keys preload as metadata-only
+    # candidates (specs=[], neutral+SMILES kept); the engine held-set refuses
+    # ensure_key fills, so slim matches parquet (absent rows = absent spectra).
+    # erun+slim stays refused (engine-owned store cannot stage metadata-only yet — owed v2).
+    _erun_slim = bool(a.erun and S is not None)
     if _t2 and a.mask == "class2":
-        if S is not None:
-            raise SystemExit("true-class2 (-t2) refused on slim path (M254: held-row filter owed) — parquet path only")
-    if _arm == "sub" and S is not None:
-        raise SystemExit("sub arm refused on slim path (held-row filter owed for the store path) — parquet path only")
+        if _erun_slim:
+            raise SystemExit("true-class2 (-t2) refused on erun+slim (metadata-only staging owed) — erun=0 or parquet path")
+        V.with_metadata_keys(lib_by_key, _held)
+    if _arm == "sub" and a.mask == "class3":
+        if _erun_slim:
+            raise SystemExit("sub arm refused on erun+slim (metadata-only staging owed) — erun=0 or parquet path")
         V.with_metadata_keys(lib_by_key, _held)
     # SNAKE-DRAFT: balance shards by ppm pool size (slowest shard = fleet wall)
     if a.shards > 1 and len(queries) > 1:
@@ -1357,8 +1368,10 @@ def main() -> None:
     print("preload build union=" + str(len(union)) + " lib_keys=" + str(len(lib_by_key)), flush=True)
     _SE["erun"] = bool(a.erun and S is not None)
     global _ENGINE_REF
+    _held_send = [str(k) for k in _held] if (_t2 or str(getattr(a, "arm", "blind") or "blind") == "sub") else []
     engine = _Engine(a.rust_bin, a.qpeak, a.qloss, fusion,
-                     store=(a.slim_dir if _SE["erun"] else None))
+                     store=(a.slim_dir if _SE["erun"] else None),
+                     held=_held_send)
     _ENGINE_REF = engine
     if _SE["erun"]:
         # E1: engine resolves spectra from its own store — zero preload
