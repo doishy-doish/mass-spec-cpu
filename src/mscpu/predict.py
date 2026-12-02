@@ -89,6 +89,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--train", default=None)
     ap.add_argument("--test", default=None)
+    ap.add_argument("--slim-dir", default=None,
+                    help="preconverted slim train store (kernel path: no pyarrow, no 3GB load; mirrors run.py --slim-dir)")
     ap.add_argument("--rust-bin", default="rust-bitvec/target/release/binvec")
     ap.add_argument("--qpeak", type=float, default=0.05)
     ap.add_argument("--qloss", type=float, default=0.01)
@@ -114,22 +116,46 @@ def main() -> None:
         else:
             a.out = "results/predict.json"
 
-    T = R.load_table(a.train, train=True)
+    S = None
+    _slim_manifest = os.path.join(a.slim_dir, "manifest.json") if a.slim_dir else None
+    if _slim_manifest and os.path.exists(_slim_manifest):
+        from . import slim as SL
+        S = SL.load_slim(a.slim_dir)
+        print("slim train store rows=" + str(S["n"]) + " keys=" + str(len(S["keys"])), flush=True)
+        T = SL.as_table(S)
+    else:
+        if not a.train:
+            raise SystemExit("no --train and no --slim-dir store")
+        T = R.load_table(a.train, train=True)
     ukeys = sorted(set(str(k) for k in T["key14"].tolist()))
     kindex = {k: i for i, k in enumerate(ukeys)}
-    st = R.structs_call(a.rust_bin, ukeys,
-                        [kindex[k] for k in [str(x) for x in T["key14"].tolist()]],
-                        [float(x) for x in T["prec"].tolist()],
-                        [str(x) for x in T["adduct"].tolist()], [])
+    if S is not None:
+        # Kernel path: neutrals ship in the store — structs call is qnm-free
+        # (empty ktable), never the 2.5M-row payload. Same shape as the run.py
+        # slim branch; the E1-EMPTY-SKEYS class cannot recur (ukeys derive
+        # from T, which as_table always fills).
+        st = R.structs_call(a.rust_bin, [], [], [], [], [])
+        neutrals = S["neutrals"]
+    else:
+        st = R.structs_call(a.rust_bin, ukeys,
+                            [kindex[k] for k in [str(x) for x in T["key14"].tolist()]],
+                            [float(x) for x in T["prec"].tolist()],
+                            [str(x) for x in T["adduct"].tolist()], [])
+        neutrals = st["neutrals"]
     skeys_all = np.array(ukeys)
     # M198: structs emits null for keys with no known-adduct spectra — NaN
     # sorts last and matches no ppm window (honest exclusion, never KeyError).
     def _neutral(k):
-        nk = st["neutrals"].get(k)
+        nk = neutrals.get(k)
         return float(nk) if (nk is not None and nk == nk) else np.nan
     sneu_all = np.array([_neutral(k) for k in ukeys], dtype=np.float64)
     sord = np.argsort(sneu_all, kind="stable")
     skeys, masses = skeys_all[sord], sneu_all[sord]
+    # PREDICT debugger (E1 family): zero train keys with a loaded store is
+    # never legitimate — fail loud, never write a silent empty submission.
+    print("train skeys built n=" + str(len(skeys)) + " ukeys=" + str(len(ukeys)), flush=True)
+    if len(skeys) == 0:
+        raise SystemExit("PREDICT-EMPTY-SKEYS: train side gave zero selection keys")
     codes, inv = np.unique(T["key14"], return_inverse=True)
     lib_arr = np.arange(len(T["key14"]), dtype=np.int64)
     srt = np.argsort(inv[lib_arr], kind="stable")
@@ -142,17 +168,34 @@ def main() -> None:
     _prec_pairs.sort(key=lambda t: t[0])
     lib_precs = [p for p, _ in _prec_pairs]
     lib_pkeys = [k for _, k in _prec_pairs]
-    _, fidx = np.unique(inv, return_index=True)
-    key2smi = {str(codes[inv[int(i)]]): str(T["smiles"][int(i)]) for i in fidx}
+    if S is not None:
+        # as_table carries no per-row smiles (shared refs only) — the store
+        # holds first-occurrence smiles per key (same convention, run.py 1085).
+        key2smi = {str(k): str(v) for k, v in S["smiles"].items()}
+    else:
+        _, fidx = np.unique(inv, return_index=True)
+        key2smi = {str(codes[inv[int(i)]]): str(T["smiles"][int(i)]) for i in fidx}
     key2neutral = {str(k): float(v) for k, v in zip(skeys.tolist(), masses.tolist())}
     # protocol v2: preload the prepared train table once, then key-only
     # queries. Slim the parent afterwards (engine owns train spectra now).
     engine = R._Engine(a.rust_bin, a.qpeak, a.qloss)
     # M207: stream chunk-by-chunk (never hold the whole library as JSON).
-    R.stream_preload(engine,
-                     R.build_preload_chunks(lib_by_key, T, key2smi, key2neutral))
+    if S is not None:
+        R.stream_preload(engine,
+                         R.build_preload_chunks_slim(lib_by_key, S, key2smi,
+                                                     key2neutral))
+    else:
+        R.stream_preload(engine,
+                         R.build_preload_chunks(lib_by_key, T, key2smi, key2neutral))
     del lib_by_key
     T = {"prec": T["prec"]}
+    if S is not None:
+        # Parent trim (F1): the engine owns train spectra now; the parent
+        # keeps small arrays only. Same cut as run.py erun-trim.
+        import gc as _gc
+        del S
+        _gc.collect()
+        print("slim parent trimmed", flush=True)
 
     def pool(qnm: float, ppm: float):
         tol = qnm * ppm * 1e-6
