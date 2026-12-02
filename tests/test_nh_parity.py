@@ -176,7 +176,10 @@ def test_frombuffer_parity():
         buf = a.tobytes()
         got = timed("frombuffer-%s" % code, nh.frombuffer_le, buf, code)
         exp = np.frombuffer(buf, dtype=dt).tolist()
-        assert got == exp, "frombuffer-%s len=%d/%d " % (code, len(got), len(exp)) + _fd(got, exp)
+        import array as _a
+        assert isinstance(got, _a.array), "frombuffer-%s must stay packed (k8b OOM guard), got %s" % (code, type(got))
+        assert got.itemsize == {"d": 8, "i": 4, "B": 1}[code], "frombuffer-%s itemsize %d" % (code, got.itemsize)
+        assert list(got) == exp, "frombuffer-%s len=%d/%d " % (code, len(got), len(exp)) + _fd(list(got), exp)
 
 
 def test_cumsum_view_parity():
@@ -189,6 +192,8 @@ def test_cumsum_view_parity():
     # Same position + both-NaN = equal; else bit-exact ==. Short message
     # on purpose: dumping 500k lists cost a 53MB log last round.
     assert len(got) == len(exp), "len %d vs %d" % (len(got), len(exp))
+    import array as _a
+    assert isinstance(got, _a.array) and got.itemsize == 8, "cumsum must stay packed (k8b OOM guard), got %s" % type(got)
     for i, (g, e) in enumerate(zip(got, exp)):
         if g != g and e != e:
             continue
