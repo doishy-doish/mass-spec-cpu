@@ -1,0 +1,45 @@
+[hb] t=     0.0s rss=       4MB :: start train=data/train.parquet
+[hb] t=     0.0s rss=       6MB :: parquet_open rows=2539608
+[hb] t=     0.6s rss=     649MB :: batches rows=65536/2539608 keys=12493 mz_values=15811438
+[hb] t=     1.3s rss=     924MB :: batches rows=131072/2539608 keys=22835 mz_values=32202000
+[hb] t=     1.9s rss=    1186MB :: batches rows=196608/2539608 keys=33305 mz_values=48314803
+[hb] t=     2.6s rss=    1424MB :: batches rows=262144/2539608 keys=43628 mz_values=64101818
+[hb] t=     3.2s rss=    1700MB :: batches rows=327680/2539608 keys=53990 mz_values=80299437
+[hb] t=     3.8s rss=    1959MB :: batches rows=393216/2539608 keys=64388 mz_values=96601510
+[hb] t=     4.6s rss=    2287MB :: batches rows=458752/2539608 keys=74753 mz_values=112680950
+[hb] t=     5.2s rss=    2562MB :: batches rows=524288/2539608 keys=85139 mz_values=128665977
+[hb] t=     5.9s rss=    2838MB :: batches rows=589824/2539608 keys=95494 mz_values=144745873
+[hb] t=     6.6s rss=    3214MB :: batches rows=655360/2539608 keys=105789 mz_values=161049177
+[hb] t=     7.3s rss=    3403MB :: batches rows=720896/2539608 keys=116165 mz_values=177263897
+[hb] t=     8.0s rss=    3693MB :: batches rows=786432/2539608 keys=126568 mz_values=193310282
+[hb] t=     8.6s rss=    3844MB :: batches rows=851968/2539608 keys=136980 mz_values=209426666
+[hb] t=     9.3s rss=    4168MB :: batches rows=917504/2539608 keys=147518 mz_values=225503040
+[hb] t=    10.0s rss=    4387MB :: batches rows=983040/2539608 keys=157946 mz_values=241940802
+[hb] t=    10.7s rss=    4654MB :: batches rows=1048576/2539608 keys=168387 mz_values=258106163
+[hb] t=    11.3s rss=    4932MB :: batches rows=1114112/2539608 keys=178764 mz_values=274286662
+[hb] t=    11.9s rss=    5144MB :: batches rows=1179648/2539608 keys=189968 mz_values=289431016
+[hb] t=    12.5s rss=    5456MB :: batches rows=1245184/2539608 keys=202438 mz_values=305053222
+[hb] t=    13.1s rss=    5583MB :: batches rows=1310720/2539608 keys=215168 mz_values=319089351
+[hb] t=    13.7s rss=    5791MB :: batches rows=1376256/2539608 keys=228048 mz_values=332820993
+[hb] t=    13.9s rss=    5489MB :: batches rows=1441792/2539608 keys=230468 mz_values=334581853
+[hb] t=    14.2s rss=    5876MB :: batches rows=1507328/2539608 keys=232663 mz_values=343712086
+[hb] t=    15.1s rss=    6366MB :: batches rows=1572864/2539608 keys=234865 mz_values=362785454
+[hb] t=    15.2s rss=    5994MB :: batches rows=1638400/2539608 keys=237306 mz_values=365403911
+[hb] t=    15.3s rss=    6056MB :: batches rows=1703936/2539608 keys=240811 mz_values=367667556
+[hb] t=    15.5s rss=    6114MB :: batches rows=1769472/2539608 keys=244451 mz_values=369976289
+[hb] t=    15.6s rss=    6140MB :: batches rows=1835008/2539608 keys=248113 mz_values=372280685
+[hb] t=    15.7s rss=    6187MB :: batches rows=1900544/2539608 keys=251725 mz_values=374562212
+[hb] t=    15.8s rss=    6248MB :: batches rows=1966080/2539608 keys=255333 mz_values=376863638
+[hb] t=    15.9s rss=    6288MB :: batches rows=2031616/2539608 keys=258956 mz_values=379160905
+[hb] t=    16.0s rss=    6334MB :: batches rows=2097152/2539608 keys=262511 mz_values=381480892
+[hb] t=    16.1s rss=    6396MB :: batches rows=2162688/2539608 keys=265048 mz_values=383805868
+[hb] t=    16.2s rss=    6439MB :: batches rows=2228224/2539608 keys=265306 mz_values=386229765
+[hb] t=    16.3s rss=    6505MB :: batches rows=2293760/2539608 keys=265544 mz_values=388999723
+[hb] t=    16.4s rss=    6544MB :: batches rows=2359296/2539608 keys=265759 mz_values=391230059
+[hb] t=    16.5s rss=    6584MB :: batches rows=2424832/2539608 keys=266002 mz_values=393530491
+[hb] t=    16.6s rss=    6626MB :: batches rows=2490368/2539608 keys=266808 mz_values=396002907
+[hb] t=    16.9s rss=    6880MB :: batches rows=2539608/2539608 keys=275810 mz_values=401806233
+[hb] t=    16.9s rss=    6677MB :: arrays_built rows=2539608 keys=275810 mz_values=401806233
+[hb] t=    18.0s rss=    6822MB :: neutrals_done keys=275810
+[hb] t=    93.0s rss=    5903MB :: slim_written out=data/slim bytes=2905983562
+{"rows": 2539608, "keys": 275810, "slim_bytes": 2905983562, "source_bytes": 3033286496}

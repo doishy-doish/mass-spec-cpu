@@ -1,0 +1,14 @@
+PREFLIGHT rows=2539608 row_groups=21
+PREFLIGHT type inchikey14: string
+PREFLIGHT type normalized_smiles: string
+PREFLIGHT type precursor_mz: double
+PREFLIGHT type adduct: string
+PREFLIGHT type instrument_type: string
+PREFLIGHT type ms2_mzs: list<element: double>
+PREFLIGHT type ms2_normalized_intensities: list<element: double>
+PREFLIGHT type collision_energy_ev: list<element: double>
+PREFLIGHT footer-nulls normalized_smiles: 0
+PREFLIGHT footer-nulls inchikey14: 0
+PREFLIGHT footer-nulls precursor_mz: 0
+PREFLIGHT sample-rows=131072 adducts=16 instruments=3
+PREFLIGHT-GREEN rows=2539608 ms2-ok ce-ok enums-ok adducts~16 instruments~3
