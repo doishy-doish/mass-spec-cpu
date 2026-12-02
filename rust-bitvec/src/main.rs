@@ -605,6 +605,11 @@ struct EngineParams {
     /// row refs only. None = protocol v2 (preload chunks) as before.
     #[serde(default)]
     store: Option<String>,
+    /// B1 held-row filter (M1259): keys that must never receive spectra.
+    /// t2/sub held molecules ride as metadata-only candidates; the parquet
+    /// path has no store to fill from, so slim fills nothing either.
+    #[serde(default)]
+    held: Vec<String>,
     /// WIN-FIRST Phase 1: trained spectrum->Morgan MLP weights file
     /// (data/fp_mlp.bin layout, TRAIN_PLAN). None = fp channel stays
     /// quarantined at 0.0 (safe default until weights land).
@@ -633,6 +638,7 @@ impl EngineParams {
             lossgate: 0.0,
             dump_scores: 0.0,
             store: None,
+            held: Vec::new(),
             fp_weights: None,
         }
     }
@@ -1038,9 +1044,14 @@ fn ensure_key(
     store: Option<&slim::SlimStore>,
     rows: &HashMap<String, Vec<usize>>,
     pos: &HashMap<String, usize>,
+    held: &std::collections::HashSet<String>,
     key: &str,
 ) {
     if table.contains_key(key) {
+        return;
+    }
+    // B1 held-row filter: held keys stay metadata-only (specs empty).
+    if held.contains(key) {
         return;
     }
     if let (Some(st), Some(rr)) = (store, rows.get(key)) {
@@ -1823,6 +1834,9 @@ fn sengine(params: EngineParams) {
         slim_pos = pos;
         slim_store = Some(st);
     }
+    // B1 held-row filter (M1259): built once, params are fixed for the run.
+    let held_set: std::collections::HashSet<String> =
+        params.held.iter().cloned().collect();
     // WIN-FIRST Phase 1: trained fp MLP. None = quarantined zeros (safe default).
     let fp_model: Option<FpModel> = params.fp_weights.as_ref().and_then(|p| {
         let m = load_fp_model(p);
@@ -1934,7 +1948,7 @@ fn sengine(params: EngineParams) {
             let cand_keys = m.cand_keys.unwrap_or_default();
             let mut cands: Vec<CandData> = Vec::with_capacity(cand_keys.len());
             for k in &cand_keys {
-                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
                 if let Some(e) = table.get_mut(k) {
                     ensure_prepared(e, params.qpeak, params.qloss);
                     cands.push(CandData {
@@ -1952,7 +1966,7 @@ fn sengine(params: EngineParams) {
             // spectrum distance is computed against each qc below.
             let mut pool_first: Vec<(String, CSpectra, [u64; 32])> = Vec::with_capacity(pool_keys.len());
             for k in &pool_keys {
-                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
                 if let Some(e) = table.get_mut(k) {
                     ensure_prepared(e, params.qpeak, params.qloss);
                     if let Some(s) = e.specs.as_ref().and_then(|v| v.first()) {
@@ -2277,7 +2291,7 @@ fn sengine(params: EngineParams) {
         let cand_keys = m.cand_keys.unwrap_or_default();
         let mut cands: Vec<CandData> = Vec::with_capacity(cand_keys.len());
         for k in &cand_keys {
-            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
             if let Some(e) = table.get_mut(k) {
                 ensure_prepared(e, params.qpeak, params.qloss);
                 cands.push(CandData {
@@ -2296,7 +2310,7 @@ fn sengine(params: EngineParams) {
         let pool_keys = m.pool_keys.unwrap_or_default();
         let mut pool: Vec<(String, CSpectra, f64, [u64; 32])> = Vec::with_capacity(pool_keys.len());
         for k in &pool_keys {
-            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
             if let Some(e) = table.get_mut(k) {
                 ensure_prepared(e, params.qpeak, params.qloss);
                 if let Some(s) = e.specs.as_ref().and_then(|v| v.first()) {
