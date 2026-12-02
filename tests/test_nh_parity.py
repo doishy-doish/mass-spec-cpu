@@ -1,0 +1,122 @@
+"""test_nh_parity.py -- nh (in-house) vs numpy-oracle, bit-exact on real shapes.
+Knob 1 of the numpy cut: proves the shim BEFORE any caller is rewired.
+numpy stays as the oracle here; this file is rewritten to banked fixtures
+at pip-drop time. Slow-op WARN threshold 2s (correctness gates, perf flags).
+"""
+import struct
+import time
+
+import numpy as np
+
+from mscpu import nh
+
+SLOW = []
+
+
+def timed(name, fn, *args):
+    t0 = time.time()
+    out = fn(*args)
+    dt = time.time() - t0
+    print("%s wall=%.3fs" % (name, dt))
+    if dt > 2.0:
+        SLOW.append((name, dt))
+    return out
+
+
+def _keys(n, seed=7):
+    rng = np.random.default_rng(seed)
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    return ["".join(alphabet[rng.integers(0, 26)] for _ in range(14)) for _ in range(n)]
+
+
+def test_searchsorted_parity():
+    rng = np.random.default_rng(0)
+    a = sorted(rng.uniform(100.0, 1500.0, 50000).tolist())
+    arr = np.array(a)
+    qs = rng.uniform(99.0, 1501.0, 2000).tolist()
+    got_l = timed("searchsorted-left", lambda: [nh.searchsorted(a, q) for q in qs])
+    exp_l = [int(np.searchsorted(arr, q, side="left")) for q in qs]
+    assert got_l == exp_l
+    got_r = timed("searchsorted-right", lambda: [nh.searchsorted(a, q, "right") for q in qs])
+    exp_r = [int(np.searchsorted(arr, q, side="right")) for q in qs]
+    assert got_r == exp_r
+
+
+def test_argsort_parity_with_nan():
+    rng = np.random.default_rng(1)
+    v = rng.normal(500.0, 200.0, 20000)
+    v[rng.random(20000) < 0.05] = np.nan
+    vals = v.tolist()
+    got = timed("argsort-nan", nh.argsort_stable, vals)
+    exp = np.argsort(v, kind="stable").tolist()
+    assert got == exp
+    # order check: sorted values equal with nan last
+    sv = [vals[i] for i in got]
+    assert all(not (x != x) for x in sv[: int(len(sv) * 0.9)])
+
+
+def test_unique_parity():
+    keys = _keys(20000)
+    got_u = timed("unique-sorted", nh.unique_sorted, keys)
+    exp_u = np.unique(np.array(keys)).tolist()
+    assert got_u == exp_u
+    u, inv = timed("unique-inverse", nh.unique_with_inverse, keys)
+    assert u == exp_u
+    assert [u[i] for i in inv] == keys
+    u2, cnt = timed("unique-counts", nh.unique_counts, keys)
+    exp_v, exp_c = np.unique(np.array(keys), return_counts=True)
+    assert u2 == exp_v.tolist() and cnt == exp_c.tolist()
+    first = nh.unique_first_indices(keys)
+    _, idx = np.unique(np.array(keys), return_index=True)
+    assert sorted(first.values()) == sorted(idx.tolist())
+
+
+def test_bounds_parity():
+    rng = np.random.default_rng(2)
+    sk = sorted(rng.integers(0, 5000, 30000).tolist())
+    got = timed("bounds", nh.bounds_of_sorted, sk)
+    arr = np.array(sk)
+    exp = np.flatnonzero(np.r_[True, arr[1:] != arr[:-1], True]).tolist()
+    assert got == exp
+
+
+def test_frombuffer_parity():
+    rng = np.random.default_rng(3)
+    for code, dt in (("d", np.float64), ("i", np.int32), ("B", np.uint8)):
+        n = 200000
+        a = (rng.random(n) * 1000).astype(dt) if code == "d" else rng.integers(0, 100, n).astype(dt)
+        buf = a.tobytes()
+        got = timed("frombuffer-%s" % code, nh.frombuffer_le, buf, code)
+        exp = np.frombuffer(buf, dtype=dt).tolist()
+        assert got == exp
+
+
+def test_cumsum_view_parity():
+    rng = np.random.default_rng(4)
+    d = rng.integers(-5000, 5000, 500000).astype(np.int64)
+    got = timed("cumsum-view", nh.cumsum_i64_to_f64, d.tolist())
+    exp = np.cumsum(d).view(np.float64).tolist()
+    assert got == exp
+
+
+def test_char_and_misc_parity():
+    hay = _keys(5000)
+    got = nh.contains_lower(hay, "abc")
+    h = np.asarray(hay)
+    exp = (np.char.find(np.char.lower(h), "abc") != -1).tolist()
+    assert got == exp
+    assert nh.flatnonzero([True, False, True]) == [0, 2]
+    assert nh.arange_int(5) == [0, 1, 2, 3, 4]
+    assert nh.asarray_f64([1, 2.5]) == [1.0, 2.5]
+    assert nh.asarray_str([1, "a"]) == ["1", "a"]
+
+
+def test_aslist_numpy_compat():
+    a = np.array([1.0, 2.0])
+    assert nh.aslist(a) == [1.0, 2.0]
+    assert nh.aslist([3]) == [3]
+    assert nh.aslist(None) == []
+
+
+def test_no_slow_ops():
+    assert not SLOW, "slow ops (correct but >2s, Rust follow-up owed): %s" % (SLOW,)
