@@ -310,14 +310,14 @@ def structs_call(bin_path, ktable, kidx, precs, adducts, queries):
 
 def build_structs_payload(T: dict, queries) -> tuple:
     """Pure builder for one structs round trip (no binary needed, testable)."""
-    lib_keys = [str(k) for k in T["key14"].tolist()]
+    lib_keys = [str(k) for k in nh.aslist(T["key14"])]
     ukeys = sorted(set(lib_keys))
     kindex = {k: i for i, k in enumerate(ukeys)}
     sq = [{"qi": int(qi), "prec": float(T["prec"][int(qi)]),
            "adduct": str(T["adduct"][int(qi)])} for qi in queries]
     return (ukeys, [kindex[k] for k in lib_keys],
-            [float(x) for x in T["prec"].tolist()],
-            [str(x) for x in T["adduct"].tolist()], sq)
+            nh.asarray_f64(T["prec"]),
+            nh.asarray_str(T["adduct"]), sq)
 
 
 def slim_ukeys(S: dict) -> list:
@@ -354,8 +354,8 @@ def build_preload_chunks(lib_by_key: dict, Tlib: dict, key2smi: dict,
                         ce = None
                 except Exception:
                     ce = None
-                ss.append({"mzs": Tlib["mzs"][int(j)].tolist(),
-                           "ints": Tlib["ints"][int(j)].tolist(),
+                ss.append({"mzs": nh.aslist(Tlib["mzs"][int(j)]),
+                           "ints": nh.aslist(Tlib["ints"][int(j)]),
                            "prec": float(Tlib["prec"][int(j)]), "ce": ce})
             specs.append(ss)
         nk = []
@@ -1216,8 +1216,8 @@ def main() -> None:
     # SWORD-1b: first-occurrence precursor per key (mirrors key2inst
     # convention; NaN precisions skipped so unknown-prec candidates are
     # never cut). Transient dict, freed with T after precompute.
-    _k14s = [str(k) for k in T["key14"].tolist()]
-    _kprs = [float(x) for x in T["prec"].tolist()]
+    _k14s = [str(k) for k in nh.aslist(T["key14"])]
+    _kprs = nh.asarray_f64(T["prec"])
     key2prec = {}
     for _kk, _pp in zip(_k14s, _kprs):
         if _kk not in key2prec and _pp == _pp:
@@ -1228,8 +1228,7 @@ def main() -> None:
     # unknown keys are never cut. CE source: slim store when present (the
     # as_table T carries ce=None), else the parquet T["ce"] list.
     _ad_src = T["adduct"]
-    _ad_list = [str(x) for x in (list(_ad_src) if isinstance(_ad_src, list)
-                                 else list(_ad_src.tolist()))]
+    _ad_list = [str(x) for x in nh.aslist(_ad_src)]
     key2adduct = {}
     for _kk, _ad in zip(_k14s, _ad_list):
         if _kk not in key2adduct and _ad not in ("", "None"):
@@ -1325,8 +1324,7 @@ def main() -> None:
         _qp = _SE.get("qprec") or {}
         _qc = _SE.get("qce") or {}
         _T_ad = T["adduct"]
-        _T_ad_list = (list(_T_ad) if isinstance(_T_ad, list)
-                       else list(_T_ad.tolist()))
+        _T_ad_list = nh.aslist(_T_ad)
         for _s in selected:
             if _s is None or len(_s) <= 3:
                 _cut_sel.append(_s)
