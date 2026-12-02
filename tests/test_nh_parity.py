@@ -96,7 +96,15 @@ def test_cumsum_view_parity():
     d = rng.integers(-5000, 5000, 500000).astype(np.int64)
     got = timed("cumsum-view", nh.cumsum_i64_to_f64, d.tolist())
     exp = np.cumsum(d).view(np.float64).tolist()
-    assert got == exp
+    # NaN-aware compare: list == is NaN-blind (nan != nan), and both sides
+    # legitimately contain NaN here (random-walk bits hit NaN payloads).
+    # Same position + both-NaN = equal; else bit-exact ==. Short message
+    # on purpose: dumping 500k lists cost a 53MB log last round.
+    assert len(got) == len(exp), "len %d vs %d" % (len(got), len(exp))
+    for i, (g, e) in enumerate(zip(got, exp)):
+        if g != g and e != e:
+            continue
+        assert g == e, "cumsum-view first diff at index %d" % i
 
 
 def test_char_and_misc_parity():
