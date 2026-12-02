@@ -270,3 +270,37 @@ def test_rust_builder_matches_python(tmp_path):
 
     S = SL.load_slim(rust_store)
     assert S["n"] == d["n"] and S["keys"] == d["keys"]
+
+
+def test_rust_builder_fails_loud_on_null_key_or_smiles(tmp_path):
+    """Fail-loud contract pin (slim_preflight.py mirrors it): null key14 or
+    null smiles must exit nonzero with a loud message — never a corrupt
+    store. The Python builder would silently emit JSON nulls instead, which
+    is exactly why the Rust side refuses."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    need_bin()
+    for col, vals in (("inchikey14", [None, "K2"]),
+                      ("normalized_smiles", ["CCO", None])):
+        base = {
+            "inchikey14": ["K1", "K2"],
+            "normalized_smiles": ["CCO", "CCC"],
+            "precursor_mz": [100.0, 200.0],
+            "adduct": ["[M+H]+", "[M+H]+"],
+            "instrument_type": ["timsTOF", "timsTOF"],
+            "ms2_mzs": [[1.5], [2.5]],
+            "ms2_normalized_intensities": [[1.0], [1.0]],
+            "collision_energy_ev": [[20], [20]],
+        }
+        base[col] = vals
+        table = pa.table(base)
+        pq_path = os.path.join(str(tmp_path), f"null-{col}.parquet")
+        pq.write_table(table, pq_path)
+        p = subprocess.run(
+            [BIN, "build-slim", "--train", pq_path,
+             "--out", os.path.join(str(tmp_path), f"null-{col}.out")],
+            capture_output=True, text=True, timeout=120,
+        )
+        assert p.returncode != 0, f"null {col} must fail loud"
+        assert "null" in (p.stderr or "").lower(), f"null {col}: no loud message"
