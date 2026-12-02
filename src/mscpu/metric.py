@@ -32,6 +32,25 @@ def mrr_at_k(truth: dict, preds: dict, k: int = K) -> float:
         return 0.0
     return sum(reciprocal_rank(t, preds.get(m, []), k) for m, t in truth.items()) / len(truth)
 
+def reciprocal_rank_board(truth_board_key, board_keys, k=K) -> float:
+    """Board-exact MRR@25 (Evaluation page, verbatim rule).
+
+    rank_u = position (1-based, RAW list positions — dups/empties/invalids
+    consume slots) of the first guess whose board-key (RDKit tautomer canon
+    -> InChIKey14) equals the truth board-key. 0 if none within k.
+    Callers map cell SMILES through the boardkey exception map first
+    (absent => identity); filed pipelines sanitize, so filed rows score
+    identically under legacy and board semantics.
+    """
+    if not truth_board_key:
+        return 0.0
+    for i, c in enumerate(board_keys or []):
+        if i >= k:
+            break
+        if c and c == truth_board_key:
+            return 1.0 / (i + 1)
+    return 0.0
+
 
 def parse_cell(cell: str) -> list:
     if not isinstance(cell, str) or not cell.strip():
@@ -49,6 +68,6 @@ def validate_submission(rows: list) -> list:
         if mid in seen:
             errs.append(f"row{i}: repeated {mid}")
         seen.add(mid)
-        if len(parse_cell(cell)) > 25:
+        if len(cell.split(";")) > 25:
             errs.append(f"row{i}: >25 guesses")
     return errs
