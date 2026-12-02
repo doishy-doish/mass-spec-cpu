@@ -199,6 +199,34 @@ def test_rust_builder_matches_python(tmp_path):
     py_store = os.path.join(str(tmp_path), "py_store")
     B.write_slim(d, narr, py_store)
 
+    import struct as _struct
+
+    def _dump_debug(name, a_raw, b_raw, a_dec=None, b_dec=None):
+        # Post-mortem bundle: tmp_path vanishes with the test, results/ does
+        # not (gates uploads it on failure). Never raises — the debugger must
+        # never mask the verdict.
+        try:
+            dbg = os.path.join("results", "parity-debug")
+            os.makedirs(dbg, exist_ok=True)
+            with open(os.path.join(dbg, name + ".py.raw"), "wb") as f:
+                f.write(a_raw)
+            with open(os.path.join(dbg, name + ".rust.raw"), "wb") as f:
+                f.write(b_raw)
+            with open(os.path.join(dbg, name + ".DECODED.txt"), "w") as f:
+                f.write(f"raw py={len(a_raw)}B rust={len(b_raw)}B\n")
+                f.write(f"magic py={a_raw[:4].hex()} rust={b_raw[:4].hex()}\n")
+                if a_dec is not None:
+                    na = len(a_dec) // 8
+                    fa = _struct.unpack("<%dd" % na, a_dec[:na * 8]) if na else ()
+                    f.write(f"decoded py={len(a_dec)}B [{na} f64]={list(fa)}\n")
+                if b_dec is not None:
+                    nb = len(b_dec) // 8
+                    fb = _struct.unpack("<%dd" % nb, b_dec[:nb * 8]) if nb else ()
+                    f.write(f"decoded rust={len(b_dec)}B [{nb} f64]={list(fb)} tail={b_dec[nb*8:].hex()}\n")
+        except Exception as e:
+            print(f"  [parity] debug-bundle skipped: {e}", flush=True)
+
+    diffs = []
     for name in sorted(os.listdir(py_store)):
         if name == "manifest.json":
             continue
@@ -212,17 +240,24 @@ def test_rust_builder_matches_python(tmp_path):
             import zstandard as zstd
             print(f"  [parity] {name}: raw py={len(a)}B rust={len(b)}B", flush=True)
             print(f"  [parity] {name}: magic py={a[:4].hex()} rust={b[:4].hex()}", flush=True)
-            a = zstd.decompress(a, max_output_size=2 ** 26)
-            b = zstd.decompress(b, max_output_size=2 ** 26)
-            print(f"  [parity] {name}: decoded py={len(a)}B rust={len(b)}B", flush=True)
-            if len(a) != len(b):
+            ad = zstd.decompress(a, max_output_size=2 ** 26)
+            bd = zstd.decompress(b, max_output_size=2 ** 26)
+            print(f"  [parity] {name}: decoded py={len(ad)}B rust={len(bd)}B", flush=True)
+            if ad != bd:
                 import struct
-                na, nb = len(a) // 8, len(b) // 8
-                fa = struct.unpack("<%dd" % na, a[:na * 8]) if na else ()
-                fb = struct.unpack("<%dd" % nb, b[:nb * 8]) if nb else ()
+                na, nb = len(ad) // 8, len(bd) // 8
+                fa = struct.unpack("<%dd" % na, ad[:na * 8]) if na else ()
+                fb = struct.unpack("<%dd" % nb, bd[:nb * 8]) if nb else ()
                 print(f"  [parity] {name}: py[{na}]={list(fa)}", flush=True)
-                print(f"  [parity] {name}: rust[{nb}]={list(fb)} tail={b[nb*8:].hex()}", flush=True)
-        assert a == b, f"{name} differs ({len(a)} vs {len(b)} bytes)"
+                print(f"  [parity] {name}: rust[{nb}]={list(fb)} tail={bd[nb*8:].hex()}", flush=True)
+                _dump_debug(name, a, b, ad, bd)
+                diffs.append(name)
+        else:
+            if a != b:
+                print(f"  [parity] {name}: plain differs py={len(a)}B rust={len(b)}B", flush=True)
+                _dump_debug(name, a, b)
+                diffs.append(name)
+    assert not diffs, f"parity files differ: {diffs} (evidence in results/parity-debug/ + gates artifact)"
     ma = json.load(open(os.path.join(py_store, "manifest.json")))
     mb = json.load(open(os.path.join(rust_store, "manifest.json")))
     assert ma.pop("source") and mb.pop("source")
