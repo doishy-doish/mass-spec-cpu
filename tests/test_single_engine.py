@@ -99,7 +99,9 @@ def test_fusion_defaults_neutral():
             "rout_binw": 0.4,
             "mass_replace": 0.0, "recall_topk": 0.0,
             "funnel_off": 0.0, "lossgate": 0.0,
-            "dump_scores": 0.0}
+            "dump_scores": 0.0,
+            "prune_window": 0.0, "lib_tau": 0.0,
+            "fp_neural": 0.0}
     assert R.FUSION_DEFAULTS == want, "fusion defaults drift: got=%r" % (R.FUSION_DEFAULTS,)
 
 
