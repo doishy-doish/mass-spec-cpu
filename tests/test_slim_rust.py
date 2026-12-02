@@ -157,9 +157,11 @@ def tiny_parquet_table():
 
 def test_rust_builder_matches_python(tmp_path):
     """Builder equivalence: `binvec build-slim` == python build_arrays +
-    write_slim, byte-for-byte on every file (minus manifest "source", which
-    is host-specific by nature). The unknown-adduct row covers the None ->
-    NaN neutrals path on both sides."""
+    write_slim — byte-for-byte on raw files, decode-equal on .zst (python
+    zstandard vs rust zstd crate emit different frames for the same bytes;
+    the lossless law is same bytes AFTER decode, not same frame).
+    Manifest "source" is host-specific, excluded on both sides. The
+    unknown-adduct row covers the None -> NaN neutrals path on both sides."""
     import pyarrow.parquet as pq
     import build_slim as B
 
@@ -202,6 +204,12 @@ def test_rust_builder_matches_python(tmp_path):
             continue
         a = open(os.path.join(py_store, name), "rb").read()
         b = open(os.path.join(rust_store, name), "rb").read()
+        if name.endswith(".zst"):
+            # Encoder frames differ (python zstandard vs rust zstd crate) —
+            # compare AFTER decode; equality there is the lossless guarantee.
+            import zstandard as zstd
+            a = zstd.ZstdDecompressor().decompress(a)
+            b = zstd.ZstdDecompressor().decompress(b)
         assert a == b, f"{name} differs ({len(a)} vs {len(b)} bytes)"
     ma = json.load(open(os.path.join(py_store, "manifest.json")))
     mb = json.load(open(os.path.join(rust_store, "manifest.json")))
