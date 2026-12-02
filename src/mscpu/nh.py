@@ -155,14 +155,14 @@ def frombuffer_le(buf, code):
 
 
 def cumsum_i64_to_f64(deltas):
+    # C-speed: itertools.accumulate + array('q') + struct-unpack all run in C
+    # (same math as np.cumsum(d).view(np.float64)). Deltas are non-negative
+    # int64-bit patterns of positive doubles, so sums stay in int64 range
+    # with no wraparound -- bit-identical to numpy, NaN payloads included.
+    from itertools import accumulate as _acc
     import array as _a
-    acc = _a.array("q")
-    ap = acc.append
-    s = 0
-    for d in aslist(deltas):
-        s += int(d)
-        ap(s)
-    n = len(acc)
+    vals = deltas if isinstance(deltas, list) else aslist(deltas)
+    n = len(vals)
     if n == 0:
         return []
-    return list(struct.unpack("<%dd" % n, acc.tobytes()))
+    return list(struct.unpack("<%dd" % n, _a.array("q", _acc(vals)).tobytes()))
