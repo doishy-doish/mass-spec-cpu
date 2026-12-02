@@ -1447,6 +1447,37 @@ def main() -> None:
     print("coverage truth_in_union=" + str(_tin) + "/" + str(len(_truths))
           + " keys_in_lib=" + str(_hit) + "/" + str(_ncand + _npool)
           + " dropped=" + str(len(union) - len(sub)), flush=True)
+    # BOARDKEY-AUDIT (E59: does any cand/pool key share the truth boardkey?
+    # suffix-rides (M235 25-input cap): 'bkqaudit' in --out-suffix turns it
+    # on; measurement-only — prints + records, never reorders/filters).
+    _bkq_on = "bkqaudit" in str(getattr(a, "out_suffix", "") or "")
+    if _bkq_on:
+        try:
+            try:
+                with open("data/boardkey_exceptions.json") as _bkqf:
+                    _bkq_map = json.load(_bkqf).get("map", {})
+            except Exception:
+                _bkq_map = {}
+            _bq_n = _bq_cand = _bq_pool = 0
+            _bq_ex = []
+            for _s in selected:
+                if _s is None or len(_s) <= 3:
+                    continue
+                _tk = str(_SE["qkey"][int(_s[1])])
+                _tb = str(_bkq_map.get(_tk, _tk))
+                _cb = set(str(_bkq_map.get(_k, _k)) for _k in _s[3])
+                _pb = set(str(_bkq_map.get(_k, _k)) for _k in _s[4])
+                _bq_n += 1
+                _hc = 1 if _tb in _cb else 0
+                _hp = 1 if _tb in _pb else 0
+                _bq_cand += _hc
+                _bq_pool += _hp
+                if (_hc or _hp) and len(_bq_ex) < 5:
+                    _bq_ex.append([int(_s[1]), _tb])
+            print("BOARDKEY-AUDIT n=" + str(_bq_n) + " cand_hit=" + str(_bq_cand)
+                  + " pool_hit=" + str(_bq_pool) + " ex=" + str(_bq_ex), flush=True)
+        except Exception as _bkqe:
+            print("BOARDKEY-AUDIT skipped (" + str(_bkqe)[:120] + ")", flush=True)
     _audit_phase("select")
     try:
         _la_cand = set()
