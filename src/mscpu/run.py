@@ -384,8 +384,8 @@ def build_preload_chunks_slim(lib_by_key: dict, S: dict, key2smi: dict,
             ss = []
             for j in lib_by_key.get(k, []):
                 mzs, ints = _SLmod.row_spec(S, int(j))
-                ss.append({"mzs": mzs.tolist(),
-                           "ints": ints.tolist(),
+                ss.append({"mzs": nh.aslist(mzs),
+                           "ints": nh.aslist(ints),
                            "prec": float(S["prec"][int(j)]),
                            "ce": _SLmod.row_ce(S, int(j))})
             specs.append(ss)
@@ -1144,7 +1144,7 @@ def main() -> None:
         # I6: first-occurrence instrument per key (builder recorded it).
         _inst_tab = S["instruments"]
         key2inst = {str(S["keys"][ki]): str(_inst_tab[int(v)])
-                    for ki, v in enumerate(S["key_inst"].tolist())}
+                    for ki, v in enumerate(nh.aslist(S["key_inst"]))}
     else:
         codes, inv = nh.unique_with_inverse(nh.aslist(T["key14"]))
         if len(lib_arr):
@@ -1232,7 +1232,7 @@ def main() -> None:
         if _kk not in key2adduct and _ad not in ("", "None"):
             key2adduct[_kk] = _ad
     if S is not None:
-        _ce_list = [float(v) for v in S["ce"].tolist()]
+        _ce_list = nh.asarray_f64(S["ce"])
     else:
         _ce_list = list(T["ce"])
     key2ce = {}
