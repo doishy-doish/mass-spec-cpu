@@ -1,4 +1,4 @@
-"""predict.py v3 — thin launcher for test-set inference (submission path).
+"""predict.py v3 â thin launcher for test-set inference (submission path).
 
 Same division as run.py: Python owns discovery/load/masks/CSV, the Rust
 sengine owns all scoring. Per molecule: narrow pool -> sengine -> top-25;
@@ -20,9 +20,8 @@ import json
 import os
 from bisect import bisect_left, bisect_right
 
-import numpy as np
-
 from . import metric as M
+from . import nh
 from . import run as R
 
 
@@ -127,10 +126,10 @@ def main() -> None:
         if not a.train:
             raise SystemExit("no --train and no --slim-dir store")
         T = R.load_table(a.train, train=True)
-    ukeys = sorted(set(str(k) for k in T["key14"].tolist()))
+    ukeys = sorted(set(str(k) for k in nh.aslist(T["key14"])))
     kindex = {k: i for i, k in enumerate(ukeys)}
     if S is not None:
-        # Kernel path: neutrals ship in the store — structs call is qnm-free
+        # Kernel path: neutrals ship in the store â structs call is qnm-free
         # (empty ktable), never the 2.5M-row payload. Same shape as the run.py
         # slim branch; the E1-EMPTY-SKEYS class cannot recur (ukeys derive
         # from T, which as_table always fills).
@@ -138,44 +137,48 @@ def main() -> None:
         neutrals = S["neutrals"]
     else:
         st = R.structs_call(a.rust_bin, ukeys,
-                            [kindex[k] for k in [str(x) for x in T["key14"].tolist()]],
-                            [float(x) for x in T["prec"].tolist()],
-                            [str(x) for x in T["adduct"].tolist()], [])
+                            [kindex[k] for k in nh.aslist(T["key14"])],
+                            nh.asarray_f64(T["prec"]),
+                            nh.asarray_str(T["adduct"]), [])
         neutrals = st["neutrals"]
-    skeys_all = np.array(ukeys)
-    # M198: structs emits null for keys with no known-adduct spectra — NaN
+    skeys_all = [str(k) for k in ukeys]
+    # M198: structs emits null for keys with no known-adduct spectra â NaN
     # sorts last and matches no ppm window (honest exclusion, never KeyError).
     def _neutral(k):
         nk = neutrals.get(k)
-        return float(nk) if (nk is not None and nk == nk) else np.nan
-    sneu_all = np.array([_neutral(k) for k in ukeys], dtype=np.float64)
-    sord = np.argsort(sneu_all, kind="stable")
-    skeys, masses = skeys_all[sord], sneu_all[sord]
+        return float(nk) if (nk is not None and nk == nk) else float("nan")
+    sneu_all = [_neutral(k) for k in ukeys]
+    sord = nh.argsort_stable(sneu_all)
+    skeys = [skeys_all[i] for i in sord]
+    masses = [float(sneu_all[i]) for i in sord]
     # PREDICT debugger (E1 family): zero train keys with a loaded store is
-    # never legitimate — fail loud, never write a silent empty submission.
+    # never legitimate â fail loud, never write a silent empty submission.
     print("train skeys built n=" + str(len(skeys)) + " ukeys=" + str(len(ukeys)), flush=True)
     if len(skeys) == 0:
         raise SystemExit("PREDICT-EMPTY-SKEYS: train side gave zero selection keys")
-    codes, inv = np.unique(T["key14"], return_inverse=True)
-    lib_arr = np.arange(len(T["key14"]), dtype=np.int64)
-    srt = np.argsort(inv[lib_arr], kind="stable")
-    sk = inv[lib_arr][srt]
-    bounds = np.flatnonzero(np.r_[True, sk[1:] != sk[:-1], True])
+    codes, inv = nh.unique_with_inverse(nh.aslist(T["key14"]))
+    lib_arr = nh.asarray_i64(range(len(T["key14"])))
+    _invlib = [inv[int(i)] for i in lib_arr]
+    srt = nh.argsort_stable(_invlib)
+    sk = [_invlib[i] for i in srt]
+    bounds = nh.bounds_of_sorted(sk)
+    bounds = nh.bounds_of_sorted(sk)
     lib_by_key = {}
     for b, e in zip(bounds[:-1], bounds[1:]):
-        lib_by_key[str(codes[sk[b]])] = lib_arr[srt[b:e]].tolist()
+        lib_by_key[str(codes[sk[b]])] = [lib_arr[srt[i]] for i in range(b, e)]
     _prec_pairs = [(float(T["prec"][js[0]]), k) for k, js in lib_by_key.items()]
     _prec_pairs.sort(key=lambda t: t[0])
     lib_precs = [p for p, _ in _prec_pairs]
     lib_pkeys = [k for _, k in _prec_pairs]
     if S is not None:
-        # as_table carries no per-row smiles (shared refs only) — the store
+        # as_table carries no per-row smiles (shared refs only) â the store
         # holds first-occurrence smiles per key (same convention, run.py 1085).
         key2smi = {str(k): str(v) for k, v in S["smiles"].items()}
     else:
-        _, fidx = np.unique(inv, return_index=True)
+        _first = nh.unique_first_indices(inv)
+        fidx = [_first[v] for v in codes]
         key2smi = {str(codes[inv[int(i)]]): str(T["smiles"][int(i)]) for i in fidx}
-    key2neutral = {str(k): float(v) for k, v in zip(skeys.tolist(), masses.tolist())}
+    key2neutral = {str(k): float(v) for k, v in zip(nh.aslist(skeys), nh.aslist(masses))}
     # protocol v2: preload the prepared train table once, then key-only
     # queries. Slim the parent afterwards (engine owns train spectra now).
     engine = R._Engine(a.rust_bin, a.qpeak, a.qloss)
@@ -199,9 +202,9 @@ def main() -> None:
 
     def pool(qnm: float, ppm: float):
         tol = qnm * ppm * 1e-6
-        lo = np.searchsorted(masses, qnm - tol)
-        hi = np.searchsorted(masses, qnm + tol, side="right")
-        return [str(k) for k in skeys[lo:hi].tolist()]
+        lo = nh.searchsorted(masses, qnm - tol)
+        hi = nh.searchsorted(masses, qnm + tol, side="right")
+        return [str(k) for k in skeys[lo:hi]]
 
     def pool50(prec_q: float, cand_keys: set):
         lo = bisect_left(lib_precs, prec_q - 50.0)
@@ -217,10 +220,10 @@ def main() -> None:
 
     Q = R.load_table(a.test, train=False)
     rows = []
-    for mid in np.unique(Q["mid"]).tolist():
+    for mid in nh.unique_sorted(nh.aslist(Q["mid"])):
         mid = str(mid)
         # one structs round trip for the molecule's neutral masses
-        gidx = np.flatnonzero(Q["mid"] == mid)
+        gidx = [i for i, m in enumerate(nh.aslist(Q["mid"])) if str(m) == mid]
         sq = [{"qi": int(pos), "prec": float(Q["prec"][int(i)]),
                "adduct": str(Q["adduct"][int(i)])} for pos, i in enumerate(gidx)]
         st2 = R.structs_call(a.rust_bin, [], [], [], [], sq)
