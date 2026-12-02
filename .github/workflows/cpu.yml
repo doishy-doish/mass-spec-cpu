@@ -97,13 +97,13 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: "pip"
       - name: "restore cargo cache (lossless, compiled deps only, no math)"
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -147,14 +147,14 @@ jobs:
       - name: restore slim cache (miss = parquet fallback, lossless)
         if: ${{ inputs.task == 'validate' || inputs.task == 'predict' || inputs.task == 'bundle' }}
         id: slimcache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
         if: ${{ (inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim')) }}
         id: datacache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: data
           key: casmi26-data-v1
@@ -181,7 +181,7 @@ jobs:
         run: PYTHONPATH=src python scripts/lang_census.py
       - name: "upload parity debug bundle (gates failure only: both stores + decoded dumps)"
         if: ${{ failure() && inputs.task == 'gates' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: parity-debug-${{ github.run_id }}
           path: results/parity-debug/
@@ -216,7 +216,7 @@ jobs:
           PY
       - name: save slim cache
         if: ${{ inputs.task == 'slimbuild' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: data/slim
           key: slim-store-v1
@@ -235,14 +235,14 @@ jobs:
           PYTHONPATH=src python scripts/pack_kernel.py --bin rust-bitvec/target/release/binvec --slim data/slim --py src/mscpu $WHLARG --weights data/fp_mlp.bin,data/lgbm_model.txt --out kernel-bundle.zip --git-sha "$GITHUB_SHA"
       - name: "upload kernel bundle (M471: the ONE download)"
         if: ${{ inputs.task == 'bundle' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kernel-bundle-${{ github.run_id }}
           path: kernel-bundle.zip
           if-no-files-found: error
       - name: upload slim build evidence (M471, slimbuild failure only)
         if: ${{ failure() && inputs.task == 'slimbuild' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: slim-debug-${{ github.run_id }}
           path: |
@@ -256,7 +256,7 @@ jobs:
         run: PYTHONPATH=src python scripts/train_fp.py --train data/train.parquet --engine rust-bitvec/target/release/binvec --out data/fp_mlp.bin --metrics results/train-fp.json
       - name: "upload fp weights artifact (M471: artifact BEFORE git — runner death must never lose weights)"
         if: ${{ inputs.task == 'train-fp' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fp-weights-${{ github.run_id }}
           path: data/fp_mlp.bin
@@ -281,7 +281,7 @@ jobs:
           PYTHONPATH=src python scripts/train_lgbm.py --glob 'scratch/pairs/*.json' --out results/train-lgbm.json --model data/lgbm_model.txt
       - name: "upload lgbm weights artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'train-lgbm' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lgbm-weights-${{ github.run_id }}
           path: data/lgbm_model.txt
@@ -301,7 +301,7 @@ jobs:
         run: pip install -q rdkit && PYTHONPATH=src python scripts/build_boardkeymap.py --train data/train.parquet --out data/boardkey_exceptions.json --metrics results/boardkeymap.json
       - name: "upload boardkey map artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'boardkeymap' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: boardkey-map-${{ github.run_id }}
           path: data/boardkey_exceptions.json
@@ -508,7 +508,7 @@ jobs:
         run: PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict.json
       - name: "upload results artifact (M471: results survive even if the git commit below fails)"
         if: ${{ always() && inputs.task != 'gates' && inputs.task != 'bundle' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results-${{ inputs.task }}-${{ inputs.mask }}-${{ github.run_id }}
           path: results/
