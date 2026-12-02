@@ -77,6 +77,9 @@ on:
       erun:
         description: "E1 engine-owned store: engine resolves spectra from slim (0/1; needs slim cache, else falls back)"
         default: "1"
+      slim-dir:
+        description: "slim store dir (M1252: sub-arm gate forces the parquet path via a nonexistent dir, e.g. none); default data/slim"
+        default: "data/slim"
       sword-prec:
         description: "SWORD pure-cut level: cumulative 0=off,1=+prec-ppm,2=+CE-band,3=+adduct-exact; isolation (non-cumulative) 11=prec-only,12=CE-only,13=adduct-only; all recall-locked"
         default: "0"
@@ -318,7 +321,7 @@ jobs:
       - name: run mask
         if: ${{ inputs.task == 'validate' }}
         timeout-minutes: 60  # backend auto-cancels hung masks; no manual deadman kills
-        run: PYTHONPATH=src python -m mscpu.run --data data/train.parquet --mask "${{ inputs.mask }}" --n "${{ inputs.n }}" --rust-bin rust-bitvec/target/release/binvec --shard "${{ inputs.shard }}" --shards "${{ inputs.shards }}" --jobs "${{ inputs.jobs }}" --out-suffix="${{ inputs.suffix }}" --wl "${{ inputs.wl }}" --wa "${{ inputs.wa }}" --wf "${{ inputs.wf }}" --rl "${{ inputs.rl }}" --ra "${{ inputs.ra }}" --rf "${{ inputs.rf }}" --casc-z "${{ inputs.casc-z }}" --rout-lib "${{ inputs.rout-lib }}" --rout-bin "${{ inputs.rout-bin }}" --rout-binw "${{ inputs.rout-binw }}" --inst-bonus "${{ inputs.inst-bonus }}" --adduct-retry "${{ inputs.adduct-retry }}" --mass-replace "${{ inputs.mass-replace }}" --recall-topk 0 --arm "${{ inputs.arm }}" --funnel-off "${{ inputs.funnel-off }}" --sword-prec "${{ inputs.sword-prec }}" --erun "${{ inputs.erun }}" --loss-gate "${{ inputs.loss-gate }}" --formula-ppm 0 --mol-rrf 0 --tta 0 --out results/${{ inputs.mask }}-${{ inputs.shard }}.json
+        run: PYTHONPATH=src python -m mscpu.run --data data/train.parquet --mask "${{ inputs.mask }}" --n "${{ inputs.n }}" --rust-bin rust-bitvec/target/release/binvec --shard "${{ inputs.shard }}" --shards "${{ inputs.shards }}" --jobs "${{ inputs.jobs }}" --out-suffix="${{ inputs.suffix }}" --wl "${{ inputs.wl }}" --wa "${{ inputs.wa }}" --wf "${{ inputs.wf }}" --rl "${{ inputs.rl }}" --ra "${{ inputs.ra }}" --rf "${{ inputs.rf }}" --casc-z "${{ inputs.casc-z }}" --rout-lib "${{ inputs.rout-lib }}" --rout-bin "${{ inputs.rout-bin }}" --rout-binw "${{ inputs.rout-binw }}" --inst-bonus "${{ inputs.inst-bonus }}" --adduct-retry "${{ inputs.adduct-retry }}" --mass-replace "${{ inputs.mass-replace }}" --recall-topk 0 --arm "${{ inputs.arm }}" --funnel-off "${{ inputs.funnel-off }}" --sword-prec "${{ inputs.sword-prec }}" --erun "${{ inputs.erun }}" --slim-dir "${{ inputs.slim-dir }}" --loss-gate "${{ inputs.loss-gate }}" --formula-ppm 0 --mol-rrf 0 --tta 0 --out results/${{ inputs.mask }}-${{ inputs.shard }}.json
       - name: smart probe (GREEN / RED / INFRA — never ships blind, never cries code-bug on host death)
         if: ${{ always() && inputs.task == 'validate' }}
         env:
@@ -474,6 +477,8 @@ jobs:
               need(isinstance(out.get("sub_violations"), list), "sub arm: sub_violations missing")
               need(out.get("sub_violations", ["?"]) == [], "sub arm: submission INVALID: " + str(out.get("sub_violations"))[:200])
               need(out.get("sub_n_mol", 0) >= min(10, nreq), f"sub arm: sub_n_mol {out.get('sub_n_mol')} < {min(10, nreq)} — molecules missing")
+              need(isinstance(out.get("mrr_sub_board"), (int, float)), "sub arm: mrr_sub_board missing/not-a-number — board-exact scoring never ran")
+              need(0.0 <= out.get("mrr_sub_board", -1) <= 1.0, f"sub arm: mrr_sub_board {out.get('mrr_sub_board')} insane — board scorer collapsed")
           # 4. genome actually applied (the thing -genomeA/L were sent to check and never did)
           try:
               wl,wa,wf,rl,ra,rf = float(os.environ["WL"]),float(os.environ["WA"]),float(os.environ["WF"]),float(os.environ["RL"]),float(os.environ["RA"]),float(os.environ["RF"])
