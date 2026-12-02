@@ -63,12 +63,15 @@ def test_unique_parity():
     u, inv = timed("unique-inverse", nh.unique_with_inverse, keys)
     assert u == exp_u
     assert [u[i] for i in inv] == keys
+    _, exp_inv = np.unique(np.array(keys), return_inverse=True)
+    assert inv == exp_inv.tolist()
     u2, cnt = timed("unique-counts", nh.unique_counts, keys)
     exp_v, exp_c = np.unique(np.array(keys), return_counts=True)
     assert u2 == exp_v.tolist() and cnt == exp_c.tolist()
     first = nh.unique_first_indices(keys)
-    _, idx = np.unique(np.array(keys), return_index=True)
+    exp_u3, idx = np.unique(np.array(keys), return_index=True)
     assert sorted(first.values()) == sorted(idx.tolist())
+    assert [first[v] for v in exp_u3.tolist()] == idx.tolist()
 
 
 def test_bounds_parity():
@@ -77,6 +80,59 @@ def test_bounds_parity():
     got = timed("bounds", nh.bounds_of_sorted, sk)
     arr = np.array(sk)
     exp = np.flatnonzero(np.r_[True, arr[1:] != arr[:-1], True]).tolist()
+    assert got == exp
+
+
+def test_grouping_int_parity():
+    # mirrors run.py lib grouping, slim branch: stable argsort over int keys
+    # + bounds + per-group slices. knob 3 must reproduce the mapping exactly.
+    rng = np.random.default_rng(5)
+    n, k = 30000, 2000
+    ki_np = rng.integers(0, k, n)
+    lib_np = np.arange(n, dtype=np.int64)
+    srt = np.argsort(ki_np[lib_np], kind="stable")
+    sk = ki_np[lib_np][srt]
+    bounds = np.flatnonzero(np.r_[True, sk[1:] != sk[:-1], True])
+    exp = {}
+    for b, e in zip(bounds[:-1], bounds[1:]):
+        exp[int(sk[b])] = lib_np[srt[b:e]].tolist()
+    lib_arr = timed("grouping-int-nh", nh.asarray_i64, lib_np.tolist())
+    kilib = [int(x) for x in ki_np[lib_np].tolist()]
+    srt2 = nh.argsort_stable(kilib)
+    sk2 = [kilib[i] for i in srt2]
+    bounds2 = nh.bounds_of_sorted(sk2)
+    got = {}
+    for b, e in zip(bounds2[:-1], bounds2[1:]):
+        got[sk2[b]] = [lib_arr[srt2[i]] for i in range(b, e)]
+    assert got == exp
+
+
+def test_grouping_string_parity():
+    # mirrors run.py lib grouping, parquet branch: string unique + inverse,
+    # stable argsort over inverse codes + bounds. duplicate keys included.
+    rng = np.random.default_rng(6)
+    base = _keys(2000, seed=8)
+    n = 30000
+    keys = [base[int(rng.integers(0, 2000))] for _ in range(n)]
+    arr = np.array(keys)
+    codes_np, inv_np = np.unique(arr, return_inverse=True)
+    lib_np = np.arange(n, dtype=np.int64)
+    srt = np.argsort(inv_np[lib_np], kind="stable")
+    sk = inv_np[lib_np][srt]
+    bounds = np.flatnonzero(np.r_[True, sk[1:] != sk[:-1], True])
+    exp = {}
+    for b, e in zip(bounds[:-1], bounds[1:]):
+        exp[str(codes_np[sk[b]])] = lib_np[srt[b:e]].tolist()
+    codes, inv = timed("grouping-str-nh", nh.unique_with_inverse, keys)
+    assert codes == codes_np.tolist() and inv == inv_np.tolist()
+    lib_arr = nh.asarray_i64(lib_np.tolist())
+    invlib = [inv[int(i)] for i in lib_arr]
+    srt2 = nh.argsort_stable(invlib)
+    sk2 = [invlib[i] for i in srt2]
+    bounds2 = nh.bounds_of_sorted(sk2)
+    got = {}
+    for b, e in zip(bounds2[:-1], bounds2[1:]):
+        got[str(codes[sk2[b]])] = [lib_arr[srt2[i]] for i in range(b, e)]
     assert got == exp
 
 
