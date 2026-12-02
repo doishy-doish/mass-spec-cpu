@@ -46,6 +46,19 @@ def _repo_root():
     return os.path.abspath(os.path.join(here, ".."))
 
 
+def _stdlib():
+    import sys
+    names = set(getattr(sys, "stdlib_module_names", ()))
+    # fallback for older interpreters + the obvious ones, incl. ours
+    names |= {"__future__", "abc", "argparse", "array", "ast", "bisect",
+              "collections", "concurrent", "copy", "csv", "dataclasses",
+              "enum", "functools", "hashlib", "io", "itertools", "json",
+              "math", "numbers", "os", "pathlib", "re", "resource",
+              "select", "shutil", "signal", "struct", "subprocess", "sys",
+              "threading", "time"}
+    return names
+
+
 def _top_imports(src):
     mods = set()
     for line in src.splitlines():
@@ -59,10 +72,7 @@ def _top_imports(src):
 
 def test_kernel_top_level_minimal():
     root = _repo_root()
-    stdlib_sample = {"argparse", "json", "os", "sys", "threading", "hashlib",
-                     "bisect", "concurrent", "select", "signal", "subprocess",
-                     "ast", "time", "shutil", "resource", "pathlib",
-                     "threading", "__future__"}
+    stdlib_sample = _stdlib()
     for rel in KERNEL_PATH:
         with open(os.path.join(root, rel)) as f:
             src = f.read()
