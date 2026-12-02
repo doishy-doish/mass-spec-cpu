@@ -49,7 +49,7 @@ def test_pack_kernel_round_trip(tmp_path):
     store = os.path.join(str(tmp_path), "slim")
     B.write_slim(d, neutrals, store)
     S = SL.load_slim(store)
-    assert S["n"] == 4
+    assert S["n"] == 4, "pack source store n=%r" % (S.get("n"),)
 
     fake_bin = os.path.join(str(tmp_path), "binvec")
     with open(fake_bin, "wb") as f:
@@ -68,22 +68,22 @@ def test_pack_kernel_round_trip(tmp_path):
     finally:
         sys.argv = old
 
-    assert os.path.isfile(out)
+    assert os.path.isfile(out), "bundle zip missing: %s" % out
     z = zipfile.ZipFile(out)
     names = set(z.namelist())
-    assert "kernel-bundle/binvec" in names
-    assert "kernel-bundle/slim/manifest.json" in names
-    assert "kernel-bundle/MANIFEST.json" in names
-    assert "kernel-bundle/py/kernel_bootstrap.py" in names
-    assert "kernel-bundle/py/mscpu/run.py" in names
-    assert "kernel-bundle/py/mscpu/predict.py" in names
-    assert "kernel-bundle/py/mscpu/slim.py" in names
+    for want in ["kernel-bundle/binvec", "kernel-bundle/slim/manifest.json",
+                 "kernel-bundle/MANIFEST.json", "kernel-bundle/py/kernel_bootstrap.py",
+                 "kernel-bundle/py/mscpu/run.py", "kernel-bundle/py/mscpu/predict.py",
+                 "kernel-bundle/py/mscpu/slim.py"]:
+        assert want in names, "bundle layout missing %s (have %d files)" % (want, len(names))
     man = json.loads(z.read("kernel-bundle/MANIFEST.json"))
-    assert man["git_sha"] == "testsha"
-    assert man["rows"] == 4 and man["keys"] == 3
-    assert man["weights"] == {"nope.bin": False}
+    assert man["git_sha"] == "testsha", "git_sha=%r" % (man.get("git_sha"),)
+    assert man["rows"] == 4 and man["keys"] == 3, \
+        "manifest rows=%r keys=%r" % (man.get("rows"), man.get("keys"))
+    assert man["weights"] == {"nope.bin": False}, "weights=%r" % (man.get("weights"),)
     import hashlib
     for rel, e in man["files"].items():
-        assert hashlib.sha256(
-            z.read("kernel-bundle/" + rel)).hexdigest() == e["sha256"]
-        assert len(z.read("kernel-bundle/" + rel)) == e["bytes"]
+        data = z.read("kernel-bundle/" + rel)
+        assert hashlib.sha256(data).hexdigest() == e["sha256"], \
+            "bundle sha mismatch %s bytes=%d" % (rel, len(data))
+        assert len(data) == e["bytes"], "bundle size mismatch %s" % rel
