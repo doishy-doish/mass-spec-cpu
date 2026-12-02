@@ -1,10 +1,10 @@
-"""test_predict_slim â the kernel train-side contract (predict.py slim branch).
+"""test_predict_slim -- the kernel train-side contract (predict.py slim branch).
 
 The kernel never loads 3GB train.parquet: with --slim-dir, predict reads
 the store (SL.load_slim + as_table) and must derive BIT-IDENTICAL selection
 inputs to the parquet path. Each test below pins one derivation on the same
 tiny table (pure functions, no engine, no data):
-  ukeys SET == parquet sorted-distinct (via R.slim_ukeys, E1-guard family)
+  ukeys SET == sorted-distinct (via R.slim_ukeys, E1-guard family)
   lib_by_key np.unique path == key_idx grouping path (run.py slim lines)
   key2smi from store == first-occurrence from rows
 """
@@ -52,7 +52,9 @@ def test_ukeys_contract(tmp_path):
     T = SL.as_table(S)
 
     want = sorted(set(str(k) for k in list(T["key14"])))
-    assert slim_ukeys(S) == want == ["K1", "K2", "K3"]
+    got = slim_ukeys(S)
+    assert got == want == ["K1", "K2", "K3"], \
+        "ukeys contract: got=%r want=%r store_keys=%r" % (got, want, S["keys"])
 
 
 def test_lib_by_key_paths_agree(tmp_path):
@@ -86,7 +88,9 @@ def test_lib_by_key_paths_agree(tmp_path):
     for b, e in zip(bounds2[:-1], bounds2[1:]):
         by_idx[_keys[int(sk2[b])]] = [int(lib_arr[srt2[i]]) for i in range(b, e)]
 
-    assert by_idx == by_unique
+    bad = [k for k in by_unique if by_idx.get(k) != by_unique[k]]
+    assert by_idx == by_unique, \
+        "lib paths disagree: badkeys=%r n_unique=%d n_idx=%d" % (bad[:3], len(by_unique), len(by_idx))
 
 
 def test_key2smi_first_occurrence(tmp_path):
@@ -98,6 +102,7 @@ def test_key2smi_first_occurrence(tmp_path):
     S = SL.load_slim(str(tmp_path))
 
     # rows: K1->CCO, K2->CCC, K1->CCO-DUP (ignored), K3->c1ccccc1
-    assert S["smiles"] == {"K1": "CCO", "K2": "CCC", "K3": "c1ccccc1"}
+    assert S["smiles"] == {"K1": "CCO", "K2": "CCC", "K3": "c1ccccc1"}, \
+        "store smiles first-occurrence: %r" % (S["smiles"],)
     got = {str(k): str(v) for k, v in S["smiles"].items()}
-    assert got == {"K1": "CCO", "K2": "CCC", "K3": "c1ccccc1"}
+    assert got == {"K1": "CCO", "K2": "CCC", "K3": "c1ccccc1"}, "smiles str map: %r" % (got,)
