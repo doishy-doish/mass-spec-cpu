@@ -218,9 +218,30 @@ def frozen():
 def loading():
     rows = []
     base_rss = _rss_mb()
-    # time each import fresh-ish: import module, record wall + rss delta
+    # Substrate FIRST: whoever imports numpy/pyarrow first pays the load.
+    # (Timing modules before numpy hides numpy's cost inside the module.)
     sys.path.insert(0, os.path.join(ROOT, "src"))
+    for name in ("numpy", "pyarrow", "zstandard"):
+        t0 = time.perf_counter()
+        r0 = _rss_mb()
+        try:
+            m = __import__(name)
+            ok = True
+            ver = getattr(m, "__version__", "?")
+        except Exception as e:
+            ok = False
+            ver = str(e)[:80]
+        dt = (time.perf_counter() - t0) * 1000.0
+        r1 = _rss_mb()
+        rows.append({"module": name, "why": "SUBSTRATE (paid once, first importer)", "ms": round(dt, 1),
+                     "rss_delta_mb": round(r1 - r0, 1) if r0 >= 0 and r1 >= 0 else -1,
+                     "ok": ok, "err": "" if ok else ver,
+                     "version": ver if ok else ""})
+    # run.py next: heaviest single import (orchestration, pulls the tree in).
+    # Modules after it read ~0ms — already resident, which the table shows
+    # honestly instead of hiding.
     mods = [
+        ("mscpu.run", "ORCHESTRATION mixed REQ+BLOAT"),
         ("mscpu.metric", "REQUIRED submission-spec"),
         ("mscpu.validation", "REQUIRED splits"),
         ("mscpu.slim", "REQUIRED adapter"),
@@ -237,45 +258,12 @@ def loading():
             err = ""
         except Exception as e:
             ok = False
-            err = str(e)[:120]
+            err = str(e)[:160]
         dt = (time.perf_counter() - t0) * 1000.0
         r1 = _rss_mb()
         rows.append({"module": name, "why": why, "ms": round(dt, 1),
                      "rss_delta_mb": round(r1 - r0, 1) if r0 >= 0 and r1 >= 0 else -1,
                      "ok": ok, "err": err})
-    # third-party substrate (numpy/pyarrow/zstd): load cost, not our code
-    for name in ("numpy", "pyarrow", "zstandard"):
-        t0 = time.perf_counter()
-        r0 = _rss_mb()
-        try:
-            m = __import__(name)
-            ok = True
-            ver = getattr(m, "__version__", "?")
-        except Exception as e:
-            ok = False
-            ver = str(e)[:80]
-        dt = (time.perf_counter() - t0) * 1000.0
-        r1 = _rss_mb()
-        rows.append({"module": name, "why": "SUBSTRATE", "ms": round(dt, 1),
-                     "rss_delta_mb": round(r1 - r0, 1) if r0 >= 0 and r1 >= 0 else -1,
-                     "ok": ok, "err": "" if ok else ver,
-                     "version": ver if ok else ""})
-    # run.py last: heaviest single import (orchestration)
-    t0 = time.perf_counter()
-    r0 = _rss_mb()
-    try:
-        __import__("mscpu.run")
-        ok = True
-        err = ""
-    except Exception as e:
-        ok = False
-        err = str(e)[:160]
-    dt = (time.perf_counter() - t0) * 1000.0
-    r1 = _rss_mb()
-    rows.append({"module": "mscpu.run", "why": "ORCHESTRATION mixed REQ+BLOAT",
-                 "ms": round(dt, 1),
-                 "rss_delta_mb": round(r1 - r0, 1) if r0 >= 0 and r1 >= 0 else -1,
-                 "ok": ok, "err": err})
     # Rust binary size (frozen artifact, loads once at spawn)
     binpath = os.path.join(ROOT, "rust-bitvec", "target", "release", "binvec")
     try:
@@ -344,18 +332,21 @@ def contribution():
     except Exception as e:
         out["b3_json_dumps_ms"] = -1
         out["b3_json_note"] = "bench failed: %s" % str(e)[:120]
-    # Rust: binary spawn lower bound (--help), real compute lives in-process
+    # Rust: binary spawn lower bound. The binary has no --help/--version flag
+    # (unknown args fall through to usage exit), so spawn with no args and
+    # record wall + rc — spawn cost only, real compute lives in-process.
     try:
         binpath = os.path.join(ROOT, "rust-bitvec", "target", "release", "binvec")
         if os.path.exists(binpath):
             t0 = time.perf_counter()
-            p = subprocess.run([binpath, "--help"], capture_output=True, timeout=30)
+            p = subprocess.run([binpath], capture_output=True, timeout=30)
             t_sp = (time.perf_counter() - t0) * 1000.0
-            out["rust_spawn_help_ms"] = round(t_sp, 1)
+            out["rust_spawn_ms"] = round(t_sp, 1)
             out["rust_spawn_rc"] = p.returncode
-            out["rust_note"] = "spawn cost only; cosine ~0.22us/row in-process (F6)"
+            out["rust_note"] = ("spawn cost only (no --help flag; nonzero rc = usage exit, "
+                                "expected); cosine ~0.22us/row in-process (F6)")
         else:
-            out["rust_spawn_help_ms"] = -1
+            out["rust_spawn_ms"] = -1
             out["rust_note"] = "binary absent (cold cache) — compute cost from F6: ~1% of wall"
     except Exception as e:
         out["rust_spawn_help_ms"] = -1
@@ -422,9 +413,9 @@ def main() -> None:
     if co.get("b3_json_dumps_ms", -1) >= 0:
         print("  B3 JSON IPC 1500pool+40x158peak (BLOAT):      %sms %s" % (
             co["b3_json_dumps_ms"], kb(co.get("b3_json_bytes", -1))), flush=True)
-    if co.get("rust_spawn_help_ms", -1) >= 0:
-        print("  Rust binvec spawn --help (lower bound):         %sms rc=%s" % (
-            co["rust_spawn_help_ms"], co.get("rust_spawn_rc")), flush=True)
+    if co.get("rust_spawn_ms", -1) >= 0:
+        print("  Rust binvec spawn no-args (lower bound):            %sms rc=%s" % (
+            co["rust_spawn_ms"], co.get("rust_spawn_rc")), flush=True)
     print("  Rust note: %s" % co.get("rust_note", ""), flush=True)
 
     print("=" * 72, flush=True)
