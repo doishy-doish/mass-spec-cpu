@@ -861,6 +861,11 @@ struct EngineReply {
     /// in the query's cand_keys order. Zero extra math (cols clone).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scores: Option<HashMap<String, Vec<f64>>>,
+    /// LGBM pairs: engine-side column order for scores (B1 held-strip +
+    /// missing-slim keys shorten columns vs sent cand_keys; Python aligns
+    /// by this order instead of length-guessing). Dump-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    score_keys: Option<Vec<String>>,
     /// per-query stage timings ms (measure-first: worker stderr is DEVNULLed
     /// by the launcher, so timings ride home in the reply and land in logs
     /// via the Python heartbeat line). 8 stages: parse,qprep,cands,pool,
@@ -2265,6 +2270,7 @@ fn sengine(params: EngineParams) {
                     mass_swap: mass_swap_any,
                     prefilter_topk: None,
                     scores: dump_scores,
+                    score_keys: if params.dump_scores > 0.5 { Some(keys.clone()) } else { None },
                     timing: vec![ms(t_parse), ms(t_qprep - t_parse), ms(t_cands - t_qprep), 0.0, 0.0, 0.0, 0.0, ms(t_fuse - t_cands)],
                 })
                 .unwrap()
@@ -2591,6 +2597,7 @@ fn sengine(params: EngineParams) {
                 mass_swap,
                 prefilter_topk,
                 scores: dump_scores,
+                score_keys: if params.dump_scores > 0.5 { Some(cands.iter().map(|c| c.key.clone()).collect()) } else { None },
                 // 8 stages, all known before serialization (ser+io stay on the
                 // stderr line only). Order: parse,qprep,cands,pool,funnel,
                 // analog,chan,fuse.
@@ -3069,10 +3076,10 @@ mod engine_tests {
         // Some round-trips channel -> per-cand floats for OOF training.
         let mut ch: HashMap<String, Vec<f64>> = HashMap::new();
         ch.insert("mass".to_string(), vec![0.9, 0.1]);
-        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch) };
+        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch), score_keys: None };
         let s = serde_json::to_string(&r).unwrap();
         assert!(s.contains("\"scores\":{\"mass\":[0.9,0.1]}"), "scores must round-trip, got {}", s);
-        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None };
+        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None, score_keys: None };
         assert!(!serde_json::to_string(&r2).unwrap().contains("scores"), "scores=None must be skipped");
     }
 
