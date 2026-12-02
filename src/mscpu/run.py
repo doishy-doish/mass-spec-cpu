@@ -1011,7 +1011,27 @@ def main() -> None:
     _slim_manifest = os.path.join(a.slim_dir, "manifest.json")
     if os.path.exists(_slim_manifest):
         from . import slim as SL
+        # LOADING DEBUGGER (GATE 0d): load_slim reads the whole ~2.7GB store
+        # with zero in-between prints — a slow disk looks like a hang and a
+        # host kill looks like code silence. START/DONE walls split them.
+        try:
+            _slim_files = sorted(os.listdir(a.slim_dir))
+            _slim_bytes = 0
+            for _fn in _slim_files:
+                try:
+                    _slim_bytes += os.path.getsize(os.path.join(a.slim_dir, _fn))
+                except Exception:
+                    pass
+            _lr0, _ = _mem_state()
+            print("SLIM-LOAD-START files=" + str(len(_slim_files))
+                  + " bytes=" + str(_slim_bytes) + " rss_mb=" + str(_lr0), flush=True)
+        except Exception:
+            pass
+        _t_slim0 = __import__("time").time()
         S = SL.load_slim(a.slim_dir)
+        _lr1, _ = _mem_state()
+        print("SLIM-LOAD-DONE wall_s=%.1f" % (__import__("time").time() - _t_slim0,)
+              + " rss_mb=" + str(_lr1), flush=True)
         print("slim store rows=" + str(S["n"]) + " keys=" + str(len(S["keys"]))
               + " codec=" + str(S["manifest"].get("codec")), flush=True)
         T = SL.as_table(S)
