@@ -152,7 +152,7 @@ jobs:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ (inputs.task == 'validate' || inputs.task == 'predict') && steps.slimcache.outputs.cache-hit != 'true' }}
+        if: ${{ (inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim')) }}
         id: datacache
         uses: actions/cache@v4
         with:
