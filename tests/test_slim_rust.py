@@ -138,3 +138,77 @@ def test_rust_loader_detects_tamper(tmp_path):
     open(p, "wb").write(bytes(b))
     p = run_slimcheck(tmp_path)
     assert p.returncode != 0, "tampered file must fail loud in Rust too"
+
+
+def tiny_parquet_table():
+    import pyarrow as pa
+
+    return pa.table({
+        "inchikey14": ["K1", "K2", "K1", "K3"],
+        "normalized_smiles": ["CCO", "CCC", "CCO-DUP", "c1ccccc1"],
+        "precursor_mz": [100.0001, 200.5, 100.0001, 300.25],
+        "adduct": ["[M+H]+", "[M+Na]+", "[M+H]+", "[M+Unknown]+"],
+        "instrument_type": ["timsTOF", "Orbitrap", "timsTOF", "timsTOF"],
+        "ms2_mzs": [[0.1 + 0.2, 500.25, 1e300], [1.5], [], [5e-320, 999.999]],
+        "ms2_normalized_intensities": [[1.0, 0.5, 0.25], [1.0], [], [0.3, 1.0]],
+        "collision_energy_ev": [[20], [20, 40, 60], [40.0], None],
+    })
+
+
+def test_rust_builder_matches_python(tmp_path):
+    """Builder equivalence: `binvec build-slim` == python build_arrays +
+    write_slim, byte-for-byte on every file (minus manifest "source", which
+    is host-specific by nature). The unknown-adduct row covers the None ->
+    NaN neutrals path on both sides."""
+    import pyarrow.parquet as pq
+    import build_slim as B
+
+    need_bin()
+    table = tiny_parquet_table()
+    pq_path = os.path.join(str(tmp_path), "tiny.parquet")
+    pq.write_table(table, pq_path)
+
+    rust_store = os.path.join(str(tmp_path), "rust_store")
+    p = subprocess.run(
+        [BIN, "build-slim", "--train", pq_path, "--out", rust_store],
+        capture_output=True, text=True, timeout=300,
+    )
+    assert p.returncode == 0, f"build-slim failed: {(p.stderr or '')[-800:]}"
+    assert "[hb]" in (p.stderr or ""), "heartbeat lines missing — silent build is the old bug"
+
+    d = B.build_arrays(table)
+    payload = {
+        "ktable": d["keys"],
+        "kidx": [int(x) for x in d["key_idx"]],
+        "precs": [float(x) for x in d["prec"]],
+        "adducts": d["adduct_str"],
+        "queries": [],
+    }
+    q = subprocess.run(
+        [BIN, "structs"], input=json.dumps(payload),
+        capture_output=True, text=True, timeout=120,
+    )
+    assert q.returncode == 0, f"structs failed: {(q.stderr or '')[-300:]}"
+    neutrals = json.loads(q.stdout)["neutrals"]
+    narr = np.array([
+        float(neutrals[k]) if neutrals[k] is not None else float("nan")
+        for k in d["keys"]
+    ])
+    py_store = os.path.join(str(tmp_path), "py_store")
+    B.write_slim(d, narr, py_store)
+
+    for name in sorted(os.listdir(py_store)):
+        if name == "manifest.json":
+            continue
+        a = open(os.path.join(py_store, name), "rb").read()
+        b = open(os.path.join(rust_store, name), "rb").read()
+        assert a == b, f"{name} differs ({len(a)} vs {len(b)} bytes)"
+    ma = json.load(open(os.path.join(py_store, "manifest.json")))
+    mb = json.load(open(os.path.join(rust_store, "manifest.json")))
+    assert ma.pop("source") and mb.pop("source")
+    assert ma == mb, "manifest differs outside source"
+
+    from mscpu import slim as SL
+
+    S = SL.load_slim(rust_store)
+    assert S["n"] == d["n"] and S["keys"] == d["keys"]
