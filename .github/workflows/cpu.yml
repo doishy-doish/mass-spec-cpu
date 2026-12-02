@@ -350,38 +350,38 @@ jobs:
           # n-aware (M205): at n<25 the lane means are noise-dominated (n=10 analog
           # 0.087 vs 0.17 banked) — hard checks above still gate, lane gates need n.
           if n >= 25:
-          # M471: explicit ARM input wins; suffix -pb/-t2 honored only when ARM==blind (legacy).
-          _arm = (os.environ.get("ARM","") or "blind")
-          _sfx = (os.environ.get("SUFFIX","") or "")
-          if _arm == "pb":
-              _pb, _t2 = True, False
-          elif _arm == "t2":
-              _pb, _t2 = False, True
-          else:
-              _pb = "-pb" in _sfx
-              _t2 = "-t2" in _sfx
-              if _pb and _t2:
-                  need(False, "probe misuse: -pb and -t2 are exclusive arms (overlap vs true-novelty)")
-              if _t2 and mask != "class2":
-                  need(False, f"probe misuse: -t2 is class2-only (mask={mask})")
-              if mask == "class2" and not _pb and not _t2:
-                  need(out.get("truth_in_union", -1) == 0, f"class2 phonebook: truth_in_union={out.get('truth_in_union')} — held spectra in library (strip broken)")
-                  need(out.get("mrr_lib",1) < 0.2, f"class2 mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (leak?)")
-              elif mask == "class2" and _t2:
-                  need(out.get("true2", False) == True, "true-class2 arm: out true2 flag missing — arm never engaged (M253 class?)")
-                  need(out.get("truth_in_union", -1) == 0, f"true-class2: truth_in_union={out.get('truth_in_union')} > 0 — held SPECTRA leaked, arm measures overlap not novelty")
-                  # NO lib ceiling here: mrr_lib IS the measurement (unseen exact MRR@25).
-              elif mask == "class2" and _pb:
-                  need(out.get("phonebook", False) == True, "phonebook arm: out phonebook flag missing — arm never engaged")
-                  need(out.get("truth_in_union", -1) > 0, "phonebook arm: truth_in_union==0 — exclusion still active, arm measured nothing")
-                  need(out.get("mrr_lib", 0) > 0.5, f"phonebook arm: mrr_lib {out.get('mrr_lib')} <= 0.5 — restored lib not retrieving")
-              elif mask == "class3":
-                  # M218: exact-key MRR on full-holdout novelty is 0 by
-                  # construction (furnace ended full-library scanning; the
-                  # 0.22 banked line belongs to that lost era). Gate the
-                  # consistency instead: mrr must be exactly 0 when tin==0.
-                  need(out.get("mrr",1) == 0.0, f"class3 integrity: mrr={out.get('mrr')} > 0 with truth_in_union=0 — engine ranked keys it never received")
-                  need(out.get("mrr_lib",1) < 0.2, f"class3 mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (leak?)")
+              # M471: explicit ARM input wins; suffix -pb/-t2 honored only when ARM==blind (legacy).
+              _arm = (os.environ.get("ARM","") or "blind")
+              _sfx = (os.environ.get("SUFFIX","") or "")
+              if _arm == "pb":
+                  _pb, _t2 = True, False
+              elif _arm == "t2":
+                  _pb, _t2 = False, True
+              else:
+                  _pb = "-pb" in _sfx
+                  _t2 = "-t2" in _sfx
+                  if _pb and _t2:
+                      need(False, "probe misuse: -pb and -t2 are exclusive arms (overlap vs true-novelty)")
+                  if _t2 and mask != "class2":
+                      need(False, f"probe misuse: -t2 is class2-only (mask={mask})")
+                  if mask == "class2" and not _pb and not _t2:
+                      need(out.get("truth_in_union", -1) == 0, f"class2 phonebook: truth_in_union={out.get('truth_in_union')} — held spectra in library (strip broken)")
+                      need(out.get("mrr_lib",1) < 0.2, f"class2 mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (leak?)")
+                  elif mask == "class2" and _t2:
+                      need(out.get("true2", False) == True, "true-class2 arm: out true2 flag missing — arm never engaged (M253 class?)")
+                      need(out.get("truth_in_union", -1) == 0, f"true-class2: truth_in_union={out.get('truth_in_union')} > 0 — held SPECTRA leaked, arm measures overlap not novelty")
+                      # NO lib ceiling here: mrr_lib IS the measurement (unseen exact MRR@25).
+                  elif mask == "class2" and _pb:
+                      need(out.get("phonebook", False) == True, "phonebook arm: out phonebook flag missing — arm never engaged")
+                      need(out.get("truth_in_union", -1) > 0, "phonebook arm: truth_in_union==0 — exclusion still active, arm measured nothing")
+                      need(out.get("mrr_lib", 0) > 0.5, f"phonebook arm: mrr_lib {out.get('mrr_lib')} <= 0.5 — restored lib not retrieving")
+                  elif mask == "class3":
+                      # M218: exact-key MRR on full-holdout novelty is 0 by
+                      # construction (furnace ended full-library scanning; the
+                      # 0.22 banked line belongs to that lost era). Gate the
+                      # consistency instead: mrr must be exactly 0 when tin==0.
+                      need(out.get("mrr",1) == 0.0, f"class3 integrity: mrr={out.get('mrr')} > 0 with truth_in_union=0 — engine ranked keys it never received")
+                      need(out.get("mrr_lib",1) < 0.2, f"class3 mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (leak?)")
           # 4. genome actually applied (the thing -genomeA/L were sent to check and never did)
           try:
               wl,wa,wf,rl,ra,rf = float(os.environ["WL"]),float(os.environ["WA"]),float(os.environ["WF"]),float(os.environ["RL"]),float(os.environ["RA"]),float(os.environ["RF"])
