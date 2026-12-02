@@ -11,10 +11,10 @@ on:
         description: "queries"
         default: "200"
       task:
-        description: "validate, predict, slimbuild (one-time store), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
+        description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, train-fp, train-lgbm, gates, boardkeymap]
+        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, gates, boardkeymap]
       shard:
         description: "shard index"
         default: "0"
@@ -145,21 +145,21 @@ jobs:
           fi
           test -x "$GITHUB_WORKSPACE/rust-bitvec/target/release/binvec" || { echo "ENGINE BINARY MISSING"; ls -la "$GITHUB_WORKSPACE/rust-bitvec/target/release/" | head -20; exit 1; }
       - name: restore slim cache (miss = parquet fallback, lossless)
-        if: ${{ inputs.task == 'validate' || inputs.task == 'predict' }}
+        if: ${{ inputs.task == 'validate' || inputs.task == 'predict' || inputs.task == 'bundle' }}
         id: slimcache
         uses: actions/cache@v4
         with:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ inputs.task != 'gates' && steps.slimcache.outputs.cache-hit != 'true' }}
+        if: ${{ (inputs.task == 'validate' || inputs.task == 'predict') && steps.slimcache.outputs.cache-hit != 'true' }}
         id: datacache
         uses: actions/cache@v4
         with:
           path: data
           key: casmi26-data-v1
       - name: download competition data
-        if: ${{ inputs.task != 'gates' && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true' }}
+        if: ${{ (inputs.task == 'validate' || inputs.task == 'predict') && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true' }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -220,6 +220,26 @@ jobs:
         with:
           path: data/slim
           key: slim-store-v1
+      - name: bundle store must be cached (fail loud, never build silently here)
+        if: ${{ inputs.task == 'bundle' }}
+        run: test -f data/slim/manifest.json || { echo "BUNDLE-NO-STORE slim cache missed — run task=slimbuild first"; exit 1; }
+      - name: pack kernel bundle (one push, one download — zero installs in kernel)
+        if: ${{ inputs.task == 'bundle' }}
+        timeout-minutes: 30
+        run: |
+          set -e
+          mkdir -p /tmp/kwheels
+          pip download zstandard --no-deps --only-binary=:all: -d /tmp/kwheels -q || echo "BUNDLE-WARN wheel download failed (pack marks it)"
+          WHL=$(ls /tmp/kwheels/zstandard-*.whl 2>/dev/null | head -1 || true)
+          if [ -n "$WHL" ]; then WHLARG="--wheel $WHL"; else WHLARG=""; fi
+          PYTHONPATH=src python scripts/pack_kernel.py --bin rust-bitvec/target/release/binvec --slim data/slim --py src/mscpu $WHLARG --weights data/fp_mlp.bin,data/lgbm_model.txt --out kernel-bundle.zip --git-sha "$GITHUB_SHA"
+      - name: "upload kernel bundle (M471: the ONE download)"
+        if: ${{ inputs.task == 'bundle' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-bundle-${{ github.run_id }}
+          path: kernel-bundle.zip
+          if-no-files-found: error
       - name: upload slim build evidence (M471, slimbuild failure only)
         if: ${{ failure() && inputs.task == 'slimbuild' }}
         uses: actions/upload-artifact@v4
@@ -485,14 +505,14 @@ jobs:
         if: ${{ inputs.task == 'predict' }}
         run: PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict.json
       - name: "upload results artifact (M471: results survive even if the git commit below fails)"
-        if: ${{ always() && inputs.task != 'gates' }}
+        if: ${{ always() && inputs.task != 'gates' && inputs.task != 'bundle' }}
         uses: actions/upload-artifact@v4
         with:
           name: results-${{ inputs.task }}-${{ inputs.mask }}-${{ github.run_id }}
           path: results/
           if-no-files-found: warn
       - name: scramble + commit
-        if: ${{always() && inputs.task != 'gates' }}
+        if: ${{always() && inputs.task != 'gates' && inputs.task != 'bundle' }}
         env:
           SCRAMBLE_KEY: ${{ secrets.SCRAMBLE_KEY }}
         run: |
