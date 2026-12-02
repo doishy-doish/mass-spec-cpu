@@ -186,16 +186,50 @@ jobs:
           name: parity-debug-${{ github.run_id }}
           path: results/parity-debug/
           if-no-files-found: warn
+      - name: slim preflight (compatibility probe, fail fast before the convert)
+        if: ${{ inputs.task == 'slimbuild' }}
+        run: |
+          PYTHONPATH=src python scripts/slim_preflight.py --train data/train.parquet | tee results/slim-preflight.txt
       - name: build slim store (one-time convert, then cached)
         if: ${{ inputs.task == 'slimbuild' }}
         timeout-minutes: 75 # host-lottery guard: streaming rust convert is minutes not ~50min; [hb] lines prove life; dead host fails fast, never blocks the lane
-        run: rust-bitvec/target/release/binvec build-slim --train data/train.parquet --out data/slim
+        run: |
+          set -o pipefail
+          rust-bitvec/target/release/binvec build-slim --train data/train.parquet --out data/slim 2>&1 | tee results/slim-build.log
+      - name: verify slim store (slimcheck + manifest + sha table)
+        if: ${{ inputs.task == 'slimbuild' }}
+        run: |
+          set -e
+          rust-bitvec/target/release/binvec slimcheck --store data/slim
+          python - <<'PY'
+          import hashlib, json, os
+          man = json.load(open("data/slim/manifest.json"))
+          print("SLIM-MANIFEST rows=%s keys=%s codec=%s mz_values=%s" % (
+              man["rows"], man["keys"], man["codec"], man["mz_values"]), flush=True)
+          for name in sorted(man["files"]):
+              p = os.path.join("data/slim", name)
+              b = open(p, "rb").read()
+              ok = hashlib.sha256(b).hexdigest() == man["files"][name]
+              print(f"SLIM-FILE {name} bytes={len(b)} sha-ok={ok}", flush=True)
+              assert ok, name
+          print("SLIM-VERIFY-GREEN", flush=True)
+          PY
       - name: save slim cache
         if: ${{ inputs.task == 'slimbuild' }}
         uses: actions/cache@v4
         with:
           path: data/slim
           key: slim-store-v1
+      - name: upload slim build evidence (M471, slimbuild failure only)
+        if: ${{ failure() && inputs.task == 'slimbuild' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: slim-debug-${{ github.run_id }}
+          path: |
+            results/slim-preflight.txt
+            results/slim-build.log
+            data/slim/manifest.json
+          if-no-files-found: warn
       - name: train fp MLP (Phase 1, CPU)
         if: ${{ inputs.task == 'train-fp' }}
         timeout-minutes: 75
