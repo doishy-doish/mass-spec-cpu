@@ -78,11 +78,11 @@ TRAIN_COLS = ["inchikey14", "normalized_smiles", "precursor_mz",
 
 
 def load_table(path: str, train: bool = True) -> dict:
-    """Parquet -> table dict of numpy arrays (no pandas anywhere in this path).
+    """Parquet -> table dict of python lists (no pandas, no numpy in this path).
 
     Row order == parquet order, so mask splits stay identical. String columns
-    are coerced with str() (None-safe); ragged peak lists become float64 arrays
-    (None row -> empty, same as the old raw_list behavior).
+    are coerced with str() (None-safe); ragged peak lists stay plain float
+    lists (None row -> empty).
 
     Streams in batches (M197): one pq.read_table(2.5M rows) held the GIL for
     tens of seconds with no heartbeat and died 4x at the same age. Per-batch
@@ -108,23 +108,21 @@ def load_table(path: str, train: bool = True) -> dict:
         prec.extend(float(x) for x in d["precursor_mz"])
         adduct.extend(str(x) for x in d["adduct"])
         for v in d["ms2_mzs"]:
-            mzs.append(np.empty(0, dtype=np.float64) if v is None
-                       else np.ascontiguousarray(v, dtype=np.float64))
+            mzs.append([] if v is None else [float(x) for x in v])
         for v in d["ms2_normalized_intensities"]:
-            ints.append(np.empty(0, dtype=np.float64) if v is None
-                        else np.ascontiguousarray(v, dtype=np.float64))
+            ints.append([] if v is None else [float(x) for x in v])
         seen += n
         print(f"LOAD batch {bi + 1} rows={seen} (+{n})", flush=True)
     n = seen
     T = {}
     if train:
-        T["key14"] = np.array(key14)
+        T["key14"] = [str(k) for k in key14]
         T["smiles"] = smiles
-        T["instrument"] = np.array(instrument)
+        T["instrument"] = [str(k) for k in instrument]
     else:
-        T["mid"] = np.array(mid)
-    T["prec"] = np.array(prec, dtype=np.float64)
-    T["adduct"] = np.array(adduct)
+        T["mid"] = [str(k) for k in mid]
+    T["prec"] = [float(x) for x in prec]
+    T["adduct"] = [str(x) for x in adduct]
     T["mzs"] = mzs
     T["ints"] = ints
     _ = nb  # row-group count (log only, batching is by row count above)
