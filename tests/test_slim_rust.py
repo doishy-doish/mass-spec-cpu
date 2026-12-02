@@ -77,28 +77,32 @@ def test_rust_loader_matches_python(tmp_path):
     p = run_slimcheck(tmp_path)
     assert p.returncode == 0, f"slimcheck failed: {(p.stderr or '')[-500:]}"
     r = json.loads(p.stdout)
-    assert r["n"] == S["n"] == 4
-    assert r["keys"] == len(S["keys"]) == 3
-    assert r["codec"] == SL.CODEC == B.CODEC
-    assert r["keys0"] == S["keys"][:5]
+    assert r["n"] == S["n"] == 4, "slimcheck n=%r S n=%r" % (r.get("n"), S.get("n"))
+    assert r["keys"] == len(S["keys"]) == 3, "slimcheck keys=%r S=%r" % (
+        r.get("keys"), S.get("keys"))
+    assert r["codec"] == SL.CODEC == B.CODEC, "codec=%r SL=%r B=%r" % (
+        r.get("codec"), SL.CODEC, B.CODEC)
+    assert r["keys0"] == S["keys"][:5], "keys0=%r want=%r" % (r.get("keys0"), S["keys"][:5])
 
     def sha(a):
         return hashlib.sha256(np.ascontiguousarray(a).tobytes()).hexdigest()
 
     # Same LE bytes both sides (runner is x86_64 LE; noted, not assumed blind:
     # tobytes() is native-order and the Rust side writes LE explicitly).
-    assert r["sha"]["prec"] == sha(S["prec"])
-    assert r["sha"]["mz"] == sha(S["mz_all"])
-    assert r["sha"]["ints"] == sha(S["int_all"])
-    assert r["sha"]["ce"] == sha(S["ce"])
+    assert r["sha"]["prec"] == sha(S["prec"]), "prec bytes differ"
+    assert r["sha"]["mz"] == sha(S["mz_all"]), "mz bytes differ"
+    assert r["sha"]["ints"] == sha(S["int_all"]), "ints bytes differ"
+    assert r["sha"]["ce"] == sha(S["ce"]), "ce bytes differ: py=%r" % (S["ce"][:5].tolist(),)
     assert r["sha"]["key_idx"] == hashlib.sha256(
-        np.ascontiguousarray(S["key_idx"], dtype=np.int32).tobytes()).hexdigest()
+        np.ascontiguousarray(S["key_idx"], dtype=np.int32).tobytes()).hexdigest(), \
+        "key_idx bytes differ"
 
     want_mz = bits(S["mz_all"][: len(r["row0_mzs_bits"])])
-    assert r["row0_mzs_bits"] == want_mz.tolist()
+    assert r["row0_mzs_bits"] == want_mz.tolist(), "row0 mzs bits drift"
     assert r["row0_ints_bits"] == bits(
-        S["int_all"][: len(r["row0_ints_bits"])]).tolist()
-    assert r["ce0"] == SL.row_ce(S, 0) == 20.0
+        S["int_all"][: len(r["row0_ints_bits"])]).tolist(), "row0 ints bits drift"
+    assert r["ce0"] == SL.row_ce(S, 0) == 20.0, \
+        "ce0 rust=%r py=%r" % (r.get("ce0"), SL.row_ce(S, 0))
 
     # Every row, full bits, both spectra arrays + CE.
     off = S["mz_off"]
@@ -269,7 +273,8 @@ def test_rust_builder_matches_python(tmp_path):
     from mscpu import slim as SL
 
     S = SL.load_slim(rust_store)
-    assert S["n"] == d["n"] and S["keys"] == d["keys"]
+    assert S["n"] == d["n"] and S["keys"] == d["keys"], \
+        "rust-store load n=%r keys=%r want n=%r keys=%r" % (S.get("n"), S.get("keys"), d["n"], d["keys"])
 
 
 def test_rust_builder_fails_loud_on_null_key_or_smiles(tmp_path):
@@ -323,4 +328,6 @@ def test_slim_ukeys_matches_parquet_ukeys(tmp_path):
          "prec": d["prec"],
          "adduct": np.array(d["adduct_str"])}
     want, *_ = build_structs_payload(T, [0, 2])
-    assert slim_ukeys(S) == want == ["K1", "K2", "K3"]
+    got = slim_ukeys(S)
+    assert got == want == ["K1", "K2", "K3"], \
+        "slim ukeys=%r parquet ukeys=%r" % (got, want)
