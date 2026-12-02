@@ -1012,12 +1012,12 @@ def main() -> None:
         T = SL.as_table(S)
     else:
         T = load_table(a.data, train=True)
-    _audit_phase("load")
         try:
             with open(_STATUS_PATH, "a") as _sf:
                 _sf.write("LOAD-DONE rows=" + str(len(T["prec"])) + "\n")
         except Exception:
             pass
+    _audit_phase("load")
     pool = V.query_pool(T).tolist()
     # ARM RESOLUTION (M471: explicit --arm wins; magic suffix is legacy-only).
     # --arm=blind (default) + suffix -pb/-t2 = legacy path, LOUD warning.
