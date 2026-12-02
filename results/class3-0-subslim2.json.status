@@ -1,0 +1,14 @@
+STARTED mask=class3 shard=0
+ENGINE-UP ok=True size=11503960 path=rust-bitvec/target/release/binvec
+PRECOMPUTE-DONE queries=898
+QUERY done=89 of=898
+QUERY done=178 of=898
+QUERY done=267 of=898
+QUERY done=356 of=898
+QUERY done=445 of=898
+QUERY done=534 of=898
+QUERY done=623 of=898
+QUERY done=712 of=898
+QUERY done=801 of=898
+QUERY done=890 of=898
+DONE n=898
