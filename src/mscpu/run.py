@@ -856,8 +856,8 @@ def main() -> None:
                     help="1 = v8 rank-1-by-mass replace at assemble (engine follow-up; helper stub-green)")
     ap.add_argument("--recall-topk", type=float, default=0.0,
                     help="0 = off; else engine echoes first-K funnel pool keys for recall scoring (suffix rider 'recall<N>' also sets this; explicit flag wins)")
-    ap.add_argument("--arm", default="blind", choices=["blind", "t2", "pb"],
-                    help="validation arm, EXPLICIT (M471: replaces magic -t2/-pb suffix parsing). blind = strict strip (default); t2 = true-class2 (class2 only); pb = phonebook (lift key-exclusion). Legacy suffix -t2/-pb still honored ONLY when --arm=blind, and logs a LEGACY warning.")
+    ap.add_argument("--arm", default="blind", choices=["blind", "t2", "pb", "sub"],
+                    help="validation arm, EXPLICIT (M471: replaces magic -t2/-pb suffix parsing). blind = strict strip (default); t2 = true-class2 (class2 only); pb = phonebook (lift key-exclusion); sub = submission-identical (class3-only: full holdout, per-molecule RRF, top-25 cells, MRR@25 per molecule). Legacy suffix -t2/-pb still honored ONLY when --arm=blind, and logs a LEGACY warning.")
     ap.add_argument("--funnel-off", type=int, default=0,
                     help="1 = disable Jaccard prefilter (I6 A/B: donor-retention question)")
     ap.add_argument("--loss-gate", type=int, default=0,
@@ -987,6 +987,8 @@ def main() -> None:
         _pb, _t2 = True, False
     elif _arm == "t2":
         _pb, _t2 = False, True
+    elif _arm == "sub":
+        _pb, _t2 = False, False
     else:
         _pb, _t2 = _legacy_pb, _legacy_t2
         if _legacy_pb or _legacy_t2:
@@ -996,6 +998,8 @@ def main() -> None:
                   + "pass --arm explicitly next time", flush=True)
     if _arm == "t2" and a.mask != "class2":
         raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ")")
+    if _arm == "sub" and a.mask != "class3":
+        raise SystemExit("ARM-MISUSE: --arm=sub is class3-only (mask=" + str(a.mask) + ")")
     if _pb and _t2:
         raise SystemExit("ARM-MISUSE: -pb and -t2 are exclusive arms (overlap vs true-novelty)")
     print("ARM-RESOLVED arm=" + _arm + " pb=" + str(bool(_pb)) + " t2=" + str(bool(_t2))
@@ -1104,6 +1108,8 @@ def main() -> None:
     if _t2 and a.mask == "class2":
         if S is not None:
             raise SystemExit("true-class2 (-t2) refused on slim path (M254: held-row filter owed) — parquet path only")
+    if _arm == "sub" and S is not None:
+        raise SystemExit("sub arm refused on slim path (held-row filter owed for the store path) — parquet path only")
         V.with_metadata_keys(lib_by_key, _held)
     # SNAKE-DRAFT: balance shards by ppm pool size (slowest shard = fleet wall)
     if a.shards > 1 and len(queries) > 1:
@@ -1530,6 +1536,46 @@ def main() -> None:
         except Exception as _e:
             print("mol-rrf skipped (" + str(_e)[:120] + ")", flush=True)
 
+    # SUB-ARM (submission-identical hardest test): per-molecule RRF fusion of
+    # per-spectrum z-lists grouped by truth key (molecule proxy), top-25 keys
+    # -> SMILES cells, submission validation, per-molecule MRR@25. v1 fuses
+    # z-lists (the per-query lists saved in results); filing-variant selection
+    # rides predict.py --variant. No leak: the truth key is never preloaded
+    # (class3 strip, no metadata keys), so it can never appear in a fused
+    # list; cells are model output only.
+    _sub_mrr = None
+    _sub_nmol = 0
+    _sub_viol: list = []
+    _sub_rows: list = []
+    if str(getattr(a, "arm", "blind") or "blind") == "sub" and results:
+        try:
+            from collections import defaultdict as _dd3
+            _sub_by_mol: dict = _dd3(list)
+            for (_sqi, _srow, _splen, _sranked, _sline, _sswap) in results:
+                _sub_by_mol[str(_SE["qkey"][int(_sqi)])].append(list(_sranked or []))
+            _sub_rrs: list = []
+            for _smk, _slists in _sub_by_mol.items():
+                _ssc: dict = {}
+                for _slst in _slists:
+                    _sseen = set()
+                    for _si, _sk in enumerate(_slst):
+                        if _si >= 25 or not _sk or _sk in _sseen:
+                            continue
+                        _sseen.add(_sk)
+                        _ssc[_sk] = _ssc.get(_sk, 0.0) + 1.0 / (60.0 + (_si + 1))
+                _sfused = sorted(_ssc, key=lambda _k: -_ssc[_k])[:25]
+                _sub_rrs.append(M.reciprocal_rank(_smk, _sfused))
+                _scells = [str((_smi_sub or {}).get(str(_k), "")) for _k in _sfused]
+                _scells = [_c for _c in _scells if _c]
+                _sub_rows.append([str(_smk), ";".join(_scells[:25])])
+            _sub_mrr = float(np.mean(_sub_rrs)) if _sub_rrs else 0.0
+            _sub_nmol = len(_sub_rows)
+            _sub_viol = M.validate_submission(_sub_rows)
+            print("sub arm molecules=" + str(_sub_nmol) + " mrr_sub_z=" + ("%.4f" % _sub_mrr)
+                  + " violations=" + str(len(_sub_viol)), flush=True)
+        except Exception as _se:
+            print("sub scoring skipped (" + str(_se)[:120] + ")", flush=True)
+
     preds: dict = {}
     rrs: dict = {v: [] for v in VARIANTS + ["cons"]}
     pools: list = []
@@ -1657,6 +1703,11 @@ def main() -> None:
             "hit1_cascade": _avg([r == 1.0 for r in rrs["cascade"]]),
             "hit25_cascade": _avg([r > 0 for r in rrs["cascade"]]),
             "mol_rrf": bool(_mol_on),
+            "sub_arm": bool(str(getattr(a, "arm", "blind") or "blind") == "sub"),
+            "mrr_sub_z": (float(_sub_mrr) if _sub_mrr is not None else None),
+            "sub_n_mol": int(_sub_nmol),
+            "sub_violations": list(_sub_viol or []),
+            "sub_rows": [[str(_m), str(_c)] for _m, _c in _sub_rows],
             "tta": bool(getattr(a, "tta", 0)),
             "rrs": {v: [round(float(x), 6) for x in rrs[v]] for v in VARIANTS + ["cons"]},
             "pools": pools, "qidx": qidx, "mass_swaps": [int(s) for s in swaps],
