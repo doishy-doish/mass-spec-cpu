@@ -179,6 +179,13 @@ jobs:
         env:
           PYTHONPATH: src
         run: PYTHONPATH=src python scripts/lang_census.py
+      - name: "upload parity debug bundle (gates failure only: both stores + decoded dumps)"
+        if: ${{ failure() && inputs.task == 'gates' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-debug-${{ github.run_id }}
+          path: results/parity-debug/
+          if-no-files-found: warn
       - name: build slim store (one-time convert, then cached)
         if: ${{ inputs.task == 'slimbuild' }}
         timeout-minutes: 75 # host-lottery guard: streaming rust convert is minutes not ~50min; [hb] lines prove life; dead host fails fast, never blocks the lane
