@@ -1306,6 +1306,12 @@ def main() -> None:
               "prune_window": 1.0 if _stub.get("prune") else 0.0,
               "lib_tau": float(_stub.get("lib_tau") or 0.0),
               "fp_neural": 1.0 if _stub.get("fp_neural") else 0.0}
+    # FP-WIRE (M1387): suffix rider fpw serves the accepted Nov-26 MLP weights
+    # live (engine fuses fp variant IFF fp_weights loads; default stays None =
+    # quarantined zeros, so legacy behavior is byte-identical without the rider).
+    if "fpw" in str(getattr(a, "out_suffix", "") or ""):
+        fusion["fp_weights"] = "data/fp_mlp.bin"
+        fusion["fp_neural"] = 1.0
     # M211: select FIRST from small arrays, preload ONLY the union of keys
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
     # copies (parent tables + engine raw table) exceed the 16GB runner â
