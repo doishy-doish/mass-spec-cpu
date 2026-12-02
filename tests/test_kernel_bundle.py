@@ -50,8 +50,10 @@ def _top_imports(src):
     mods = set()
     for line in src.splitlines():
         if line.startswith("import ") or line.startswith("from "):
-            tok = line.split()[1].split(".")[0]
-            mods.add(tok)
+            tok = line.split()[1].lstrip(".")
+            if not tok:
+                continue  # `from . import x` — our own package, not third-party
+            mods.add(tok.split(".")[0])
     return mods
 
 
@@ -77,12 +79,17 @@ def test_kernel_top_level_minimal():
 
 
 def test_no_banned_wheels_in_run_path():
+    import re
+    # import/use matches only — prose like "no pandas anywhere" must not trip it
+    pats = [r"(?:^|\s)(?:import|from)\s+%s\b" % s for s in BANNED_ANYWHERE]
+    pats += [r"[^a-zA-Z0-9_\"']%s\." % s for s in BANNED_ANYWHERE]
     root = _repo_root()
     for rel in KERNEL_PATH:
         with open(os.path.join(root, rel)) as f:
             src = f.read()
-        for snip in BANNED_ANYWHERE:
-            assert snip not in src, f"{rel} references {snip} — train/CI-only, never in the kernel bundle"
+        for pat in pats:
+            m = re.search(pat, src, re.M)
+            assert not m, f"{rel} references banned wheel ({m.group(0).strip()}) — train/CI-only, never in the kernel bundle"
 
 
 def test_pyarrow_quarantined_to_b1():
