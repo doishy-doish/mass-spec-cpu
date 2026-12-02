@@ -146,12 +146,21 @@ def contains_lower(hay, needle):
 
 
 def frombuffer_le(buf, code):
+    # k8b (OOM-kill fix): packed array return, 8 bytes/element max. The k8
+    # list(struct.unpack(...)) form exploded the 2.7GB store into ~25GB of
+    # Python objects and OOM-killed every mask at load (5x "operation was
+    # canceled"). Callers slice-then-tolist; never list() the full buffer.
     import array as _a
+    import sys as _s
     size = {"d": 8, "q": 8, "l": 8, "i": 4, "I": 4, "B": 1}[code]
     n = len(buf) // size
     if n == 0:
-        return []
-    return list(struct.unpack("<%d%s" % (n, code), buf[:n * size]))
+        return _a.array(code)
+    a = _a.array(code)
+    a.frombytes(buf[:n * size])  # native order; runners are LE (guard below)
+    if _s.byteorder != "little":
+        a.byteswap()
+    return a
 
 
 def cumsum_i64_to_f64(deltas):
@@ -159,10 +168,20 @@ def cumsum_i64_to_f64(deltas):
     # (same math as np.cumsum(d).view(np.float64)). Deltas are non-negative
     # int64-bit patterns of positive doubles, so sums stay in int64 range
     # with no wraparound -- bit-identical to numpy, NaN payloads included.
+    # k8b (OOM-kill fix): packed array return (see frombuffer_le). Never
+    # aslist() the input here -- on the 400M-element store buffer that
+    # materializes a 12GB list; accumulate iterates the buffer directly.
     from itertools import accumulate as _acc
     import array as _a
-    vals = deltas if isinstance(deltas, list) else aslist(deltas)
+    vals = deltas if isinstance(deltas, (list, _a.array)) else aslist(deltas)
     n = len(vals)
     if n == 0:
-        return []
-    return list(struct.unpack("<%dd" % n, _a.array("q", _acc(vals)).tobytes()))
+        return _a.array("d")
+    acc = _a.array("q", _acc(vals))
+    del vals
+    raw = acc.tobytes()
+    del acc
+    out = _a.array("d")
+    out.frombytes(raw)  # native order both sides: exact on any platform
+    del raw
+    return out
