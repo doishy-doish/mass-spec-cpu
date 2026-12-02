@@ -175,7 +175,7 @@ jobs:
         env:
           PYTHONPATH: src
       - name: language census (frozen / loading / contribution — required vs bloat)
-        if: ${{ inputs.task == 'gates' }}
+        if: ${{ always() && inputs.task == 'gates' }}
         env:
           PYTHONPATH: src
         run: PYTHONPATH=src python scripts/lang_census.py
