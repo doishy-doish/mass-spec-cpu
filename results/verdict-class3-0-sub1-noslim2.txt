@@ -1,0 +1,10 @@
+INFRA
+no output file (looked for results/class3-0-sub1-noslim2.json)
+sidecar started=True precompute=False sigterm=False
+crash hook fired before JSON existed
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "pyarrow/_fs.pyx", line 815, in pyarrow._fs.FileSystem.open_input_file
+  File "pyarrow/error.pxi", line 155, in pyarrow.lib.pyarrow_internal_check_status
+  File "pyarrow/error.pxi", line 92, in pyarrow.lib.check_status
+FileNotFoundError: [Errno 2] Failed to open local file 'data/train.parquet'. Detail: [errno 2] No such file or directory
+retry with backoff, do NOT revert code
