@@ -1395,49 +1395,6 @@ def main() -> None:
           + " keys_in_lib=" + str(_hit) + "/" + str(_ncand + _npool)
           + " dropped=" + str(len(union) - len(sub)), flush=True)
     _audit_phase("select")
-    try:
-        _la_cand = set()
-        _la_pool = set()
-        for _s in selected:
-            if _s is None or len(_s) <= 3:
-                continue
-            _la_cand.update(str(_k) for _k in _s[3])
-            _la_pool.update(str(_k) for _k in _s[4])
-        _la_sk = _SE.get("skeys")
-        _la_skeys = set(str(_k) for _k in _la_sk.tolist()) if _la_sk is not None else set()
-        _la_c = {"skeyset": 0, "cand": 0, "pool": 0, "libspec": 0, "libmeta": 0, "subspec": 0, "submeta": 0}
-        _la_rows = []
-        for _t in _truths:
-            _lj = lib_by_key.get(_t, None)
-            _ls = sub.get(_t, None)
-            _lf = "absent" if _lj is None else ("meta" if len(_lj) == 0 else "spec:" + str(len(_lj)))
-            _sf2 = "absent" if _ls is None else ("meta" if len(_ls) == 0 else "spec:" + str(len(_ls)))
-            if _t in _la_skeys:
-                _la_c["skeyset"] += 1
-            if _t in _la_cand:
-                _la_c["cand"] += 1
-            if _t in _la_pool:
-                _la_c["pool"] += 1
-            if _lf.startswith("spec"):
-                _la_c["libspec"] += 1
-            elif _lf == "meta":
-                _la_c["libmeta"] += 1
-            if _sf2.startswith("spec"):
-                _la_c["subspec"] += 1
-            elif _sf2 == "meta":
-                _la_c["submeta"] += 1
-            _la_rows.append(_t + " skeyset=" + str(1 if _t in _la_skeys else 0) + " cand=" + str(1 if _t in _la_cand else 0) + " pool=" + str(1 if _t in _la_pool else 0) + " lib=" + _lf + " sub=" + _sf2)
-        del _la_cand, _la_pool, _la_skeys
-        print("LEAKAUDIT truths=" + str(len(_truths)) + " skeyset=" + str(_la_c["skeyset"]) + " cand=" + str(_la_c["cand"]) + " pool=" + str(_la_c["pool"]) + " libspec=" + str(_la_c["libspec"]) + " libmeta=" + str(_la_c["libmeta"]) + " subspec=" + str(_la_c["subspec"]) + " submeta=" + str(_la_c["submeta"]), flush=True)
-        try:
-            with open(_STATUS_PATH, "a") as _sf:
-                _sf.write("LEAKAUDIT truths=" + str(len(_truths)) + " skeyset=" + str(_la_c["skeyset"]) + " cand=" + str(_la_c["cand"]) + " pool=" + str(_la_c["pool"]) + " libspec=" + str(_la_c["libspec"]) + " libmeta=" + str(_la_c["libmeta"]) + " subspec=" + str(_la_c["subspec"]) + " submeta=" + str(_la_c["submeta"]) + "\n")
-                for _lr in _la_rows:
-                    _sf.write("LEAKROW " + _lr + "\n")
-        except Exception:
-            pass
-    except Exception as _lae:
-        print("LEAKAUDIT skipped (" + str(_lae)[:120] + ")", flush=True)
     # protocol v2: engine preloads the touched library subset once, then
     # key-only per-query messages. Streamed chunk-by-chunk (M207).
     print("preload build union=" + str(len(union)) + " lib_keys=" + str(len(lib_by_key)), flush=True)
