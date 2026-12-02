@@ -8,6 +8,10 @@ sha256 per file; the loader re-hashes and fails loud on any mismatch.
 Reads with pyarrow only — no pandas anywhere in this path.
 Neutrals come from the Rust structs binary (same call run.py makes today).
 
+PRODUCTION PATH is `binvec build-slim` (rust-bitvec/src/slimbuild.rs:
+same bytes, streams row groups). This file stays the pinned reference +
+the pytest oracle (tests/test_slim_rust.py); do not extend it for production.
+
 Layout (row order == parquet order, so splits stay identical):
   keys.json        [key14...] (first-appearance order)
   smiles.json      {key14: smiles} (first occurrence per key)
