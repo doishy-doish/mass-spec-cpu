@@ -1,4 +1,4 @@
-"""slim.py — run-path loader for the preconverted slim store (no pyarrow).
+"""slim.py â run-path loader for the preconverted slim store (no pyarrow).
 
 Converted once by scripts/build_slim.py (train.parquet -> data/slim/ flat
 zstd buffers, bit-exact m/z delta codec, sha256 manifest). Workers load the
@@ -17,7 +17,7 @@ import hashlib
 import json
 import os
 
-import numpy as np
+from . import nh
 
 try:
     import zstandard as zstd
@@ -42,23 +42,28 @@ def _verify(manifest: dict, store: str) -> None:
                 "(delete %s and rebuild)" % (name, store))
 
 
-def _dec_raw(b: bytes, dtype) -> np.ndarray:
-    return np.frombuffer(zstd.decompress(b), dtype=dtype)
+def _dec_raw(b: bytes, code: str) -> list:
+    raw = zstd.decompress(b)
+    size = {"d": 8, "q": 8, "i": 4, "I": 4, "B": 1}[code]
+    if len(raw) % size:
+        raise ValueError("slim buffer len %d not a multiple of %d"
+                         % (len(raw), size))
+    return nh.frombuffer_le(raw, code)
 
 
-def _dec_deltas_f64(b: bytes, n: int) -> np.ndarray:
-    d = np.frombuffer(zstd.decompress(b), dtype=np.int64)
-    if d.shape[0] != n:
+def _dec_deltas_f64(b: bytes, n: int) -> list:
+    d = nh.frombuffer_le(zstd.decompress(b), "q")
+    if len(d) != n:
         raise ValueError("slim mz_data len %d != manifest mz_values %d"
-                         % (d.shape[0], n))
-    return np.cumsum(d).view(np.float64)
+                         % (len(d), n))
+    return nh.cumsum_i64_to_f64(d)
 
 
 def load_slim(store: str = "data/slim") -> dict:
     """Load the slim store -> S dict (row order == parquet order).
 
     S carries flat buffers only. Per-row strings are shared refs
-    (keys/adducts/instruments tables indexed by int arrays) — no 2.5M
+    (keys/adducts/instruments tables indexed by int arrays) â no 2.5M
     duplicated Python strings, no per-row float lists.
     """
     if zstd is None:
@@ -68,7 +73,7 @@ def load_slim(store: str = "data/slim") -> dict:
     if manifest.get("codec") != CODEC:
         raise ValueError(
             "slim codec %r != loader %r: rebuild the store "
-            "(scripts/build_slim.py) — refusing to mix codecs"
+            "(scripts/build_slim.py) â refusing to mix codecs"
             % (manifest.get("codec"), CODEC))
     _verify(manifest, store)
 
@@ -80,27 +85,27 @@ def load_slim(store: str = "data/slim") -> dict:
     if len(keys) != int(manifest["keys"]):
         raise ValueError("slim keys.json len != manifest keys")
 
-    key_idx = _dec_raw(_read("key_idx.int32.zst", store), np.int32)
-    prec = _dec_raw(_read("prec.f64.zst", store), np.float64)
-    ad = _dec_raw(_read("adduct.u8.zst", store), np.uint8)
-    inst = _dec_raw(_read("inst.u8.zst", store), np.uint8)
-    mz_off = _dec_raw(_read("mz_off.int64.zst", store), np.int64)
-    ce = _dec_raw(_read("ce.f64.zst", store), np.float64)
-    key_inst = _dec_raw(_read("key_inst.int32.zst", store), np.int32)
-    key_first = _dec_raw(_read("key_first.int32.zst", store), np.int32)
-    neutrals_arr = _dec_raw(_read("neutrals.f64.zst", store), np.float64)
+    key_idx = _dec_raw(_read("key_idx.int32.zst", store), "i")
+    prec = _dec_raw(_read("prec.f64.zst", store), "d")
+    ad = _dec_raw(_read("adduct.u8.zst", store), "B")
+    inst = _dec_raw(_read("inst.u8.zst", store), "B")
+    mz_off = _dec_raw(_read("mz_off.int64.zst", store), "q")
+    ce = _dec_raw(_read("ce.f64.zst", store), "d")
+    key_inst = _dec_raw(_read("key_inst.int32.zst", store), "i")
+    key_first = _dec_raw(_read("key_first.int32.zst", store), "i")
+    neutrals_arr = _dec_raw(_read("neutrals.f64.zst", store), "d")
     mz_all = _dec_deltas_f64(_read("mz_data.zst", store),
                              int(manifest["mz_values"]))
-    int_all = _dec_raw(_read("int_data.zst", store), np.float64)
+    int_all = _dec_raw(_read("int_data.zst", store), "d")
 
-    if not (key_idx.shape[0] == prec.shape[0] == ad.shape[0] == inst.shape[0]
-            == ce.shape[0] == n):
+    if not (len(key_idx) == len(prec) == len(ad) == len(inst)
+            == len(ce) == n):
         raise ValueError("slim row-array len mismatch vs manifest rows")
-    if mz_off.shape[0] != n + 1:
+    if len(mz_off) != n + 1:
         raise ValueError("slim mz_off len != rows+1")
-    if not (key_inst.shape[0] == key_first.shape[0] == len(keys)):
+    if not (len(key_inst) == len(key_first) == len(keys)):
         raise ValueError("slim per-key array len != keys")
-    if neutrals_arr.shape[0] != len(keys):
+    if len(neutrals_arr) != len(keys):
         raise ValueError("slim neutrals len != keys")
 
     neutrals = {}
@@ -129,7 +134,7 @@ def load_slim(store: str = "data/slim") -> dict:
 
 
 def row_spec(S: dict, i: int) -> tuple:
-    """One row's (mzs view, ints view). Views, not copies — tolist at use."""
+    """One row's (mzs view, ints view). Views, not copies â tolist at use."""
     s = int(S["mz_off"][int(i)])
     e = int(S["mz_off"][int(i) + 1])
     return (S["mz_all"][s:e], S["int_all"][s:e])
@@ -145,19 +150,18 @@ def as_table(S: dict) -> dict:
     """Slim store -> load_table-shaped T (same row order, same splits).
 
     Per-row strings are shared refs (no duplicated copies); spectra stay
-    in the flat buffers (mzs/ints/smiles are None — use row_spec). Every
+    in the flat buffers (mzs/ints/smiles are None â use row_spec). Every
     consumer of T["mzs"]/T["ints"]/T["smiles"]/T["ce"] branches on S.
     """
-    import numpy as _np  # local import: module must stay light
-    keys_obj = _np.array(S["keys"], dtype=object)
-    ad_obj = _np.array(S["adducts"], dtype=object)
-    in_obj = _np.array(S["instruments"], dtype=object)
+    keys = S["keys"]
+    ad_tab = S["adducts"]
+    in_tab = S["instruments"]
     n = int(S["n"])
     T = {
-        "key14": keys_obj[S["key_idx"]],
+        "key14": [keys[int(i)] for i in S["key_idx"]],
         "prec": S["prec"],
-        "adduct": ad_obj[S["ad"].astype(_np.int64)],
-        "instrument": in_obj[S["inst"].astype(_np.int64)],
+        "adduct": [ad_tab[int(i)] for i in S["ad"]],
+        "instrument": [in_tab[int(i)] for i in S["inst"]],
         "mzs": None,
         "ints": None,
         "smiles": None,
