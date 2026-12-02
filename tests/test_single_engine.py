@@ -51,7 +51,8 @@ def _repo_root():
 def test_no_python_compute_files():
     root = _repo_root()
     for rel in FORBIDDEN_FILES:
-        assert not os.path.exists(os.path.join(root, rel)), f"forbidden file returned: {rel}"
+        p = os.path.join(root, rel)
+        assert not os.path.exists(p), "forbidden file returned: %s (compute belongs in Rust)" % rel
 
 
 def test_no_python_compute_code():
@@ -60,7 +61,7 @@ def test_no_python_compute_code():
         with open(os.path.join(root, rel)) as f:
             src = f.read()
         for snip in FORBIDDEN_SNIPPETS:
-            assert snip not in src, f"{rel} contains forbidden {snip!r} (compute belongs in Rust)"
+            assert snip not in src, "%s contains forbidden %r (compute belongs in Rust)" % (rel, snip)
 
 
 def test_no_rdkit_dependency():
@@ -78,24 +79,28 @@ def test_rust_engine_present():
     assert os.path.exists(os.path.join(root, "rust-bitvec", "src", "main.rs"))
     assert os.path.exists(os.path.join(root, "rust-chem", "src", "lib.rs"))
     with open(os.path.join(root, "rust-bitvec", "Cargo.toml")) as f:
-        assert 'chem = { path = "../rust-chem" }' in f.read()
+        assert 'chem = { path = "../rust-chem" }' in f.read(), \
+            "Cargo.toml lost the chem path dep (Rust owns chemistry)"
 
 
 def test_variants_complete():
     from mscpu import run as R
-    assert set(R.VARIANTS) == {"z", "lib", "analog", "frag", "rrf", "cascade",
-                               "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure",
-                               "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc"}
+    got = set(R.VARIANTS)
+    want = {"z", "lib", "analog", "frag", "rrf", "cascade",
+            "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure",
+            "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc"}
+    assert got == want, "variants drift: extra=%r missing=%r" % (sorted(got - want), sorted(want - got))
 
 def test_fusion_defaults_neutral():
     from mscpu import run as R
-    assert R.FUSION_DEFAULTS == {"wl": 1.0, "wa": 1.0, "wf": 1.0, "rl": 1.0,
-                                 "ra": 1.0, "rf": 1.0, "casc_z": 3.0,
-                                 "rout_lib": 0.5, "rout_bin": 0.4,
-                                 "rout_binw": 0.4,
-                                 "mass_replace": 0.0, "recall_topk": 0.0,
-                                 "funnel_off": 0.0, "lossgate": 0.0,
-                                 "dump_scores": 0.0}
+    want = {"wl": 1.0, "wa": 1.0, "wf": 1.0, "rl": 1.0,
+            "ra": 1.0, "rf": 1.0, "casc_z": 3.0,
+            "rout_lib": 0.5, "rout_bin": 0.4,
+            "rout_binw": 0.4,
+            "mass_replace": 0.0, "recall_topk": 0.0,
+            "funnel_off": 0.0, "lossgate": 0.0,
+            "dump_scores": 0.0}
+    assert R.FUSION_DEFAULTS == want, "fusion defaults drift: got=%r" % (R.FUSION_DEFAULTS,)
 
 
 def test_good_probe_plumbing():
