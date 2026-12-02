@@ -1,10 +1,12 @@
 //! slimbuild.rs — Rust slim-store builder (production path).
 //!
 //! `binvec build-slim --train data/train.parquet --out data/slim`
-//! Byte-identical output to `scripts/build_slim.py` (kept as the pinned
+//! Same store as `scripts/build_slim.py` (kept as the pinned
 //! reference + test oracle): same row order, same first-appearance keys,
-//! same codecs (`slim::` enc twins), same manifest layout including Python
-//! `json.dumps` separators (`", "`, `": "`) + ensure_ascii, same files order.
+//! same codecs (`slim::` enc twins), byte-identical .json tables +
+//! manifest (Python `json.dumps` separators + ensure_ascii, same files
+//! order), decode-equal .zst (encoder frames differ by crate, content
+//! size pledged so single-shot decompress works on both).
 //!
 //! Deliberate deviations (documented, never byte-compared):
 //! - `manifest.json` "source" (input mtime differs per host by nature;
@@ -316,10 +318,23 @@ fn str_at(col: &dyn Array, row: usize, name: &str, nullable_none: bool) -> Strin
 
 fn zwrite(dir: &Path, files: &mut Vec<(String, String)>, name: &str, raw: &[u8]) {
     use std::io::Write;
-    let enc = zstd::encode_all(raw, ZSTD_LEVEL).expect("slimbuild: zstd encode failed");
+    // Pledge the source size so the frame header carries content size —
+    // the Python loader/test use single-shot zstd.decompress, which needs it
+    // (rust frames without it fail "could not determine content size").
+    let mut enc = zstd::Encoder::new(Vec::new(), ZSTD_LEVEL).expect("slimbuild: zstd encoder");
+    enc.set_pledged_src_size(Some(raw.len() as u64)).ok();
+    enc.write_all(raw).expect("slimbuild: zstd encode failed");
+    let enc = enc.finish().expect("slimbuild: zstd finish failed");
     let mut f = File::create(dir.join(name)).unwrap_or_else(|e| panic!("slimbuild: create {}: {}", name, e));
     f.write_all(&enc).unwrap_or_else(|e| panic!("slimbuild: write {}: {}", name, e));
     files.push((name.to_string(), format!("{:x}", Sha256::digest(&enc))));
+}
+
+/// Plain (uncompressed) writer — the .json tables ship raw, exactly like
+/// write_slim (the loader json.loads them; compressed .json would crash it).
+fn write_plain(dir: &Path, files: &mut Vec<(String, String)>, name: &str, raw: &[u8]) {
+    std::fs::write(dir.join(name), raw).unwrap_or_else(|e| panic!("slimbuild: write {}: {}", name, e));
+    files.push((name.to_string(), format!("{:x}", Sha256::digest(raw))));
 }
 
 fn le_bytes_f64(x: &[f64]) -> Vec<u8> {
@@ -473,10 +488,11 @@ pub fn build_slim_main(train: &str, out: &str) {
     zwrite(dir, &mut files, "key_inst.int32.zst", &le_bytes_i32(&key_inst));
     zwrite(dir, &mut files, "key_first.int32.zst", &le_bytes_i32(&key_first));
     zwrite(dir, &mut files, "neutrals.f64.zst", &le_bytes_f64(&neutrals_f64));
-    zwrite(dir, &mut files, "keys.json", json_str_list(&keys).as_bytes());
-    zwrite(dir, &mut files, "smiles.json", json_str_map(&smile_of).as_bytes());
-    zwrite(dir, &mut files, "adducts.json", json_str_list(&adducts).as_bytes());
-    zwrite(dir, &mut files, "instruments.json", json_str_list(&instruments).as_bytes());
+    // .json tables ship PLAIN (loader json.loads them; never zstd).
+    write_plain(dir, &mut files, "keys.json", json_str_list(&keys).as_bytes());
+    write_plain(dir, &mut files, "smiles.json", json_str_map(&smile_of).as_bytes());
+    write_plain(dir, &mut files, "adducts.json", json_str_list(&adducts).as_bytes());
+    write_plain(dir, &mut files, "instruments.json", json_str_list(&instruments).as_bytes());
 
     // Manifest: same key order as write_slim; source.mtime is host-specific
     // (excluded from byte-compare by the gate — see header).
