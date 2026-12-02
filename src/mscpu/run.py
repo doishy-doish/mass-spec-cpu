@@ -317,6 +317,14 @@ def build_structs_payload(T: dict, queries) -> tuple:
             [str(x) for x in T["adduct"].tolist()], sq)
 
 
+def slim_ukeys(S: dict) -> list:
+    """Slim-store selection keys: the same sorted-distinct key strings
+    build_structs_payload returns as ukeys, so skeys/masses/key2neutral
+    build bit-identically on the slim path. Pure; gates-pinned (E1 RED:
+    empty ukeys emptied masses -> every select_task None -> union=0)."""
+    return sorted(set(str(k) for k in S["keys"]))
+
+
 def build_preload_chunks(lib_by_key: dict, Tlib: dict, key2smi: dict,
                           key2neutral: dict, per: int = 500):
     """Library table -> pre-serialized JSON chunk lines (protocol v2).
@@ -1023,7 +1031,13 @@ def main() -> None:
         # lists. (Same sq shape as build_structs_payload; neutrals ship in S.)
         sq = [{"qi": int(qi), "prec": float(T["prec"][int(qi)]),
                "adduct": str(T["adduct"][int(qi)])} for qi in queries]
-        ukeys, kidx, precs, adducts = [], [], [], []
+        # ukeys is NOT payload-only: skeys/masses/key2neutral below derive
+        # from it. Empty ukeys emptied masses -> every select_task None ->
+        # union=0 -> all-zero JSON (E1 canary RED). Same SET+ORDER as the
+        # parquet path (sorted distinct key strings), so selection is
+        # bit-identical; only the structs-bound lists stay empty.
+        ukeys = slim_ukeys(S)
+        kidx, precs, adducts = [], [], []
         st = structs_call(a.rust_bin, [], [], [], [], sq)
         neutrals = S["neutrals"]
         print("slim neutrals from store keys=" + str(len(neutrals)), flush=True)
@@ -1066,6 +1080,12 @@ def main() -> None:
     sneu_all = np.array([_neutral(k) for k in ukeys], dtype=np.float64)
     sord = np.argsort(sneu_all, kind="stable")
     skeys, masses = skeys_all[sord], sneu_all[sord]
+    # E1 debugger: the count line that would have screamed on the RED canary
+    # (skeys=0 -> silent all-zero JSON + probe RED). Zero keys with a loaded
+    # store is never legitimate — fail loud, never run leaky/empty.
+    print("skeys built n=" + str(len(skeys)) + " ukeys=" + str(len(ukeys)), flush=True)
+    if S is not None and len(skeys) == 0:
+        raise SystemExit("E1-EMPTY-SKEYS: slim store gave zero selection keys — refusing silent all-zero run")
 
     # lib_by_key, fully vectorized (no per-row .at loop over ~2.5M rows).
     # Slim path: key_idx ships IN the store (builder assigned it), so no
