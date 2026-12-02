@@ -1446,7 +1446,25 @@ def main() -> None:
     if a.pool_check and _sel_pre:
         _pc_qrows = [int(qi) for qi in queries]
         _pc_held = [str(k) for k in _held]
+        try:
+            _pdb0, _pdbav0 = _mem_state()
+            _pdbe0 = _proc_rss(engine.p.pid)
+            with open(_STATUS_PATH, "a") as _sf:
+                _sf.write("POOLCHECK start n=" + str(len(_sel_pre)) + " rss_mb=" + str(_pdb0) + " engine_mb=" + str(_pdbe0) + " memavail_mb=" + str(_pdbav0) + "\n")
+        except Exception:
+            pass
+        _pc_i = 0
         for _s in _sel_pre:
+            _pc_i += 1
+            if _pc_i == 1 or _pc_i % 10 == 0:
+                try:
+                    _pdbr, _pdbav = _mem_state()
+                    _pdbe = _proc_rss(engine.p.pid)
+                    print("poolcheck progress " + str(_pc_i) + "/" + str(len(_sel_pre)) + " rss_mb=" + str(_pdbr) + " engine_mb=" + str(_pdbe), flush=True)
+                    with open(_STATUS_PATH, "a") as _sf:
+                        _sf.write("POOLCHECK progress=" + str(_pc_i) + "/" + str(len(_sel_pre)) + " rss_mb=" + str(_pdbr) + " engine_mb=" + str(_pdbe) + " memavail_mb=" + str(_pdbav) + "\n")
+                except Exception:
+                    pass
             if _s is None or len(_s) <= 3:
                 continue
             _pm = {"pool_check": {"qnm": _SE["qnm"].get(int(_s[1])),
@@ -1471,6 +1489,11 @@ def main() -> None:
         print("pool-parity hit=" + str(_pc_hit) + "/" + str(_pc_n)
               + " null=" + str(_pc_null) + " mis=" + str(_pc_mis[:8]),
               flush=True)
+        try:
+            with open(_STATUS_PATH, "a") as _sf:
+                _sf.write("POOLCHECK end hit=" + str(_pc_hit) + "/" + str(_pc_n) + " null=" + str(_pc_null) + "\n")
+        except Exception:
+            pass
     if getattr(a, "e2pool", 0):
         if _sword_level:
             raise SystemExit("E2-pool test needs sword-prec=0 (engine mirror has no cuts) — refusing rather than silently unsyncing")
