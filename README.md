@@ -37,3 +37,12 @@ No Python backup of any channel math exists (user order: one code, no backups).
 
 MIT (this repo's code). Competition data is Kaggle's. No NC-licensed weights or
 datasets are used or shipped here.
+
+## Agent map (start here if you are a session agent)
+
+- `LEDGER.md` — version history: every tested version earliest -> current,
+  why each beats the last, alternatives bench (queued/tested/winner/dead),
+  test receipts. Read this before touching code.
+- Rules of the road (pre-send gates, lossless law, debugger law) live in the
+  agent's private notes and are enforced on every send; the public ledger
+  records what was sent and why.
