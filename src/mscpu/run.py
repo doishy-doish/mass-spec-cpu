@@ -27,6 +27,7 @@ from . import metric as M
 from . import validation as V
 from . import input_plugs as IP
 from . import quality as Q
+from . import nstub as NST
 from . import nh
 
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
@@ -70,7 +71,8 @@ FUSION_DEFAULTS = {"wl": 1.0, "wa": 1.0, "wf": 1.0, "rl": 1.0, "ra": 1.0,
                    "rf": 1.0, "casc_z": 3.0, "rout_lib": 0.5,
                    "rout_bin": 0.4, "rout_binw": 0.4,
                    "mass_replace": 0.0, "recall_topk": 0.0,
-                   "funnel_off": 0.0, "lossgate": 0.0, "dump_scores": 0.0}
+                   "funnel_off": 0.0, "lossgate": 0.0, "dump_scores": 0.0,
+                   "prune_window": 0.0, "lib_tau": 0.0, "fp_neural": 0.0}
 
 
 TRAIN_COLS = ["inchikey14", "normalized_smiles", "precursor_mz",
@@ -842,6 +844,24 @@ def score_one(sel, engine):
                 _dp.append(_rec)
     except Exception:
         pass
+    # N-STUBS measure-only: LIB_TAU would-gate + fp_neural seam probe.
+    # Never touches ranked lists; legacy-identical by construction.
+    try:
+        if _SE.get("stub_flags", {}).get("lib_tau"):
+            _lt = _SE["stub_flags"]["lib_tau"]
+            _ls = (out.get("scores") or {}).get("lib")
+            _ck = [str(_k) for _k in cand_keys]
+            _wg = NST.libtau_wouldgate(_ls, _ck, truth, _lt)
+            row["libtau_wouldgate"] = _wg
+            _SE["libtau_wouldgate_n"] = _SE.get("libtau_wouldgate_n", 0) + _wg
+            _SE["libtau_wouldgate_d"] = _SE.get("libtau_wouldgate_d", 0) + 1
+        if _SE.get("stub_flags", {}).get("fp_neural"):
+            if not _SE.get("fpneural_logged"):
+                print("fpneural: matrix not wired, channel absent (stub seam only)", flush=True)
+                _SE["fpneural_logged"] = True
+            row["fpneural_absent"] = 1
+    except Exception:
+        pass
     # I6 funnel recall probe: truth in echoed prefilter top-K? (None = probe off)
     try:
         _ptk = out.get("prefilter_topk")
@@ -953,6 +973,9 @@ def main() -> None:
             a.tta = 1
         except Exception:
             pass
+    # N-STUBS (default-OFF, legacy-identical; no new workflow inputs: the
+    # 25-input cap forces all new knobs to ride the suffix, M235 pattern).
+    _stub = NST.parse_stub_flags(a.out_suffix or "")
     signal.signal(signal.SIGTERM, _sigterm_loud)
     import atexit as _atexit
     _atexit.register(_cleanup_engine)
@@ -1076,6 +1099,7 @@ def main() -> None:
     # collected per query for OOF ranker training. Additive, probe-neutral.
     _dump = "-dump" in str(getattr(a, "out_suffix", "") or "") or bool(getattr(a, "dump_scores", 0))
     _SE["dump_pairs"] = [] if _dump else None
+    _SE["stub_flags"] = _stub
     if a.mask == "class2":
         library, queries, _held = V.split_class2(T, pool, a.n, a.seed, phonebook=_pb)
     elif a.mask == "class3":
@@ -1278,7 +1302,10 @@ def main() -> None:
               "recall_topk": float(a.recall_topk or 0.0),
               "funnel_off": 1.0 if a.funnel_off else 0.0,
               "lossgate": 1.0 if a.loss_gate else 0.0,
-              "dump_scores": 1.0 if _dump else 0.0}
+              "dump_scores": 1.0 if _dump else 0.0,
+              "prune_window": 1.0 if _stub.get("prune") else 0.0,
+              "lib_tau": float(_stub.get("lib_tau") or 0.0),
+              "fp_neural": 1.0 if _stub.get("fp_neural") else 0.0}
     # M211: select FIRST from small arrays, preload ONLY the union of keys
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
     # copies (parent tables + engine raw table) exceed the 16GB runner â
