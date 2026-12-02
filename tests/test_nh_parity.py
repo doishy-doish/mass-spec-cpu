@@ -180,6 +180,10 @@ def test_aslist_numpy_compat():
     assert nh.aslist(a) == [1.0, 2.0]
     assert nh.aslist([3]) == [3]
     assert nh.aslist(None) == []
+    # knob 4: list inputs pass through identical (T-as-lists forward-compat)
+    assert nh.asarray_f64([1, 2.5]) == [1.0, 2.5]
+    assert nh.asarray_str(np.array(["a", "b"])) == ["a", "b"]
+    assert nh.aslist(np.array([["x", "y"]])[0]) == ["x", "y"]
 
 
 def test_no_slow_ops():
