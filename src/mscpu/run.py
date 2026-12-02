@@ -1017,7 +1017,7 @@ def main() -> None:
         except Exception:
             pass
     _audit_phase("load")
-    pool = V.query_pool(T).tolist()
+    pool = nh.aslist(V.query_pool(T))
     # ARM RESOLUTION (M471: explicit --arm wins; magic suffix is legacy-only).
     # --arm=blind (default) + suffix -pb/-t2 = legacy path, LOUD warning.
     # --arm=t2/pb ignores the suffix for arm purposes (fail loud on misuse).
