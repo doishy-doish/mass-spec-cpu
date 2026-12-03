@@ -103,8 +103,9 @@ def main() -> int:
     gkf = GroupKFold(n_splits=5)
     for tr, va in gkf.split(X, Y, G):
         gtr = [int((G[tr] == g).sum()) for g in np.unique(G[tr])]
+        gva = [int((G[va] == g).sum()) for g in np.unique(G[va])]
         dtr = lgb.Dataset(X[tr], label=Y[tr], group=gtr)
-        dva = lgb.Dataset(X[va], label=Y[va], reference=dtr)
+        dva = lgb.Dataset(X[va], label=Y[va], group=gva, reference=dtr)
         b = lgb.train({"objective": "lambdarank", "metric": "ndcg", "ndcg_eval_at": [25],
                        "learning_rate": 0.05, "num_leaves": 31, "seed": a.seed,
                        "verbose": -1},
