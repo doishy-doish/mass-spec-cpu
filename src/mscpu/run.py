@@ -140,10 +140,22 @@ def load_table(path: str, train: bool = True) -> dict:
             mid.extend(str(x) for x in d["molecule_id"])
         prec.extend(float(x) for x in d["precursor_mz"])
         adduct.extend(str(x) for x in d["adduct"])
-        for v in d["ms2_mzs"]:
-            mzs.append([] if v is None else [float(x) for x in v])
-        for v in d["ms2_normalized_intensities"]:
-            ints.append([] if v is None else [float(x) for x in v])
+        # COMPACT SPECTRA (M1468): arrow-columnar -> numpy views, never
+        # Python floats. to_pydict on the ragged peak columns cost ~36KB/row
+        # and OOM-killed every full parquet load at batch 2 on 16GB runners
+        # (rss 14.4GB at 500k/2.5M rows). Views share one f64 values buffer
+        # per batch; null slots arrive as empty ranges. Wire format unchanged
+        # (nh.aslist/asarray_f64 take views exactly like the slim path's
+        # row_spec views -> bit-identical JSON).
+        _mcol = batch.column("ms2_mzs")
+        _icol = batch.column("ms2_normalized_intensities")
+        _mv = _mcol.flatten().to_numpy(zero_copy_only=False)
+        _mo = _mcol.offsets.to_numpy(zero_copy_only=False)
+        _iv = _icol.flatten().to_numpy(zero_copy_only=False)
+        _io = _icol.offsets.to_numpy(zero_copy_only=False)
+        for _ri in range(n):
+            mzs.append(_mv[_mo[_ri]:_mo[_ri + 1]])
+            ints.append(_iv[_io[_ri]:_io[_ri + 1]])
         seen += n
         print(f"LOAD batch {bi + 1} rows={seen} (+{n})", flush=True)
     n = seen
