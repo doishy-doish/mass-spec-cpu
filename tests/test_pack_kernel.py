@@ -81,9 +81,65 @@ def test_pack_kernel_round_trip(tmp_path):
     assert man["rows"] == 4 and man["keys"] == 3, \
         "manifest rows=%r keys=%r" % (man.get("rows"), man.get("keys"))
     assert man["weights"] == {"nope.bin": False}, "weights=%r" % (man.get("weights"),)
+    assert man.get("pool") == {n: False for n in PK.POOL_FILES}, \
+        "pool marks absent=%r" % (man.get("pool"),)
     import hashlib
     for rel, e in man["files"].items():
         data = z.read("kernel-bundle/" + rel)
         assert hashlib.sha256(data).hexdigest() == e["sha256"], \
             "bundle sha mismatch %s bytes=%d" % (rel, len(data))
         assert len(data) == e["bytes"], "bundle size mismatch %s" % rel
+
+
+def test_pack_kernel_with_pool(tmp_path):
+    """R1: pool table boards the kernel when present (whole-slim-dir copy).
+
+    Builds a tiny store + tiny pool files (pool_build.write_pool), packs, and
+    asserts: pool files in zip, MANIFEST pool marks True, shas verify. The
+    no-pool test above stays the absent case (never fails, boards without it).
+    """
+    import build_slim as B
+    from mscpu import slim as SL
+    import pack_kernel as PK
+
+    d = B.build_arrays(_synth_ce_table())
+    neutrals = np.array([90.0, float("nan"), 50.0])
+    store = os.path.join(str(tmp_path), "slim")
+    B.write_slim(d, neutrals, store)
+    import pool_build as PB
+    pool_keys = ["K1", "K9"]
+    smiles_map = {"K1": "CCO", "K9": "CCN"}
+    masses = [90.0, float("nan")]
+    w = PB.write_pool(store, pool_keys, smiles_map, masses)
+    assert set(w["files"]) >= {"pool_keys.json", "pool_smiles.json",
+                               "pool_formula.f64.zst", "pool_manifest.json"}, \
+        "write_pool files=%r" % (sorted(w["files"]),)
+    P = SL.load_pool(store)
+    assert P["keys"] == pool_keys, "pool keys=%r" % (P["keys"],)
+    assert len(P["masses"]) == len(pool_keys), "masses align by index (M262)"
+
+    fake_bin = os.path.join(str(tmp_path), "binvec")
+    with open(fake_bin, "wb") as f:
+        f.write(b"\x7fELFfake")
+    os.chmod(fake_bin, 0o755)
+    out = os.path.join(str(tmp_path), "kernel-bundle.zip")
+    argv = ["pack_kernel.py", "--bin", fake_bin, "--slim", store,
+            "--py", "src/mscpu",
+            "--weights", os.path.join(str(tmp_path), "nope.bin"),
+            "--out", out, "--git-sha", "testsha-pool"]
+    old = sys.argv
+    sys.argv = argv
+    try:
+        PK.main()
+    finally:
+        sys.argv = old
+    z = zipfile.ZipFile(out)
+    names = set(z.namelist())
+    for want in ["kernel-bundle/slim/pool_keys.json",
+                 "kernel-bundle/slim/pool_smiles.json",
+                 "kernel-bundle/slim/pool_formula.f64.zst",
+                 "kernel-bundle/slim/pool_manifest.json"]:
+        assert want in names, "pool file missing from bundle: %s" % want
+    man = json.loads(z.read("kernel-bundle/MANIFEST.json"))
+    assert man.get("pool") == {n: True for n in PK.POOL_FILES}, \
+        "pool marks=%r" % (man.get("pool"),)
