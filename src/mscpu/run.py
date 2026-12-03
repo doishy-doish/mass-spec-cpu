@@ -645,6 +645,49 @@ def sword_cut_adduct(cand_keys, key2adduct, qadduct) -> tuple:
     return cand_keys, n0, n0, 1.0
 
 
+def fppm_filter(cand_keys, qnm, ppm, fppm_idx, fppm_masses):
+    """R2 vectorized formula gate (pure, testable).
+
+    Keeps keys whose precomputed monoisotopic mass is within ppm of qnm, plus
+    unknown-formula keys (NaN mass or missing index) which pass open -- exactly
+    matching input_plugs.formula_consistent's unknown->True rule. Returns the
+    original list when ppm<=0, unfed (empty index/masses), invalid qnm, or when
+    the mask would empty the shortlist (non-empty keep). No regex, no per-key
+    Python mass math: one dict-index gather + one numpy mask.
+    """
+    try:
+        ck = [str(k) for k in (cand_keys or [])]
+        if not ck:
+            return list(cand_keys or [])
+        try:
+            pv = float(ppm or 0.0)
+        except Exception:
+            return list(cand_keys)
+        if not (pv > 0):
+            return list(cand_keys)
+        try:
+            q = float(qnm)
+        except Exception:
+            return list(cand_keys)
+        if q != q or q <= 0:
+            return list(cand_keys)
+        if not fppm_idx or not fppm_masses:
+            return list(cand_keys)
+        import numpy as _np
+        with _np.errstate(divide="ignore", invalid="ignore"):
+            _mm = _np.array(
+                [fppm_masses[fppm_idx[k]] if fppm_idx.get(k, -1) >= 0 else _np.nan
+                 for k in ck], dtype=_np.float64)
+            _ok = _np.isnan(_mm) | (_np.abs(q - _mm) / _mm * 1e6 <= pv)
+        _kept = [k for k, ok in zip(ck, _ok.tolist()) if ok]
+        return _kept if _kept else list(cand_keys)
+    except Exception:
+        try:
+            return list(cand_keys)
+        except Exception:
+            return cand_keys
+
+
 def select_task(task):
     """One query's key selection (engine-free; runs in forked workers).
 
@@ -686,21 +729,24 @@ def select_task(task):
                 pool_keys, _SE.get("key2inst") or {}, _SE.get("qinst", {}).get(qi, ""))
         except Exception:
             pass
-    # FPPM-GATE: formula-consistent candidates only, when a pool feeds key2formula.
-    # Unfed (no key2formula map) => honest no-op; non-empty keep required (never empty the pool).
+    # FPPM-GATE R2: vectorized formula-mass gate over precomputed pool masses.
+    # No per-candidate regex (V1b hot-path fix): masses computed ONCE per unique
+    # formula at pool-build time (pool_formula.f64.zst); the gate is a numpy mask
+    # over the shortlist. Unfed (no pool files) => honest no-op; unknown formula
+    # (NaN mass) passes open; non-empty keep required (never empty the pool).
+    # formula_consistent stays as the single-check API in input_plugs (parity oracle).
     _fppm_v = 0.0
     try:
         _fppm_v = float((_SE.get("formula_ppm") or 0.0))
     except Exception:
         _fppm_v = 0.0
-    _fmap = _SE.get("key2formula") or {}
-    if _fppm_v and _fmap:
+    if _fppm_v:
         try:
-            _qq = _SE["qnm"].get(qi)
-            _kept = [k for k in cand_keys if IP.formula_consistent(_qq, _fmap.get(k, ""), ppm=_fppm_v)]
-            if _kept:
-                cand_keys = _kept
-                cand_set = set(cand_keys)
+            _new = fppm_filter(cand_keys, _SE["qnm"].get(qi), _fppm_v,
+                               _SE.get("fppm_idx") or {},
+                               _SE.get("fppm_masses") or [])
+            cand_keys = _new
+            cand_set = set(cand_keys)
         except Exception:
             pass
     tsel = (time.perf_counter() - t0) * 1000.0
@@ -1361,6 +1407,22 @@ def main() -> None:
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
     # copies (parent tables + engine raw table) exceed the 16GB runner â
     # peak must be one full copy (transient load), steady small + small.
+    # R2: pool formula-mass table for the vectorized FPPM gate (best-effort).
+    # Absent pool files => empty index/masses => gate is an honest no-op (R1 parity).
+    # Present pool_manifest.json => sha-verified inside load_pool, tamper fails loud.
+    # M262: masses align to keys BY INDEX via fppm_idx, never by length-guess.
+    try:
+        from . import slim as _SLpool
+        _pool = _SLpool.load_pool(a.slim_dir)
+    except Exception:
+        _pool = {"keys": [], "masses": []}
+    _fppm_keys = [str(k) for k in (_pool.get("keys") or [])]
+    try:
+        _fppm_masses = [float(v) for v in (_pool.get("masses") or [])]
+    except Exception:
+        _fppm_masses = []
+    _fppm_idx = ({k: i for i, k in enumerate(_fppm_keys)}
+                 if _fppm_keys and len(_fppm_keys) == len(_fppm_masses) else {})
     qset = set(int(qi) for qi in queries)
     if S is not None:
         from . import slim as _SLmod
@@ -1379,6 +1441,7 @@ def main() -> None:
                    adduct_retry=bool(a.adduct_retry),
                    mass_replace=bool(a.mass_replace),
                    formula_ppm=float(a.formula_ppm or 0.0),
+                   fppm_masses=_fppm_masses, fppm_idx=_fppm_idx,
                    shard=a.shard, variants=VARIANTS)
     else:
         _SE.update(skeys=[str(k) for k in nh.aslist(skeys)],
@@ -1396,6 +1459,7 @@ def main() -> None:
                    adduct_retry=bool(a.adduct_retry),
                    mass_replace=bool(a.mass_replace),
                    formula_ppm=float(a.formula_ppm or 0.0),
+                   fppm_masses=_fppm_masses, fppm_idx=_fppm_idx,
                    shard=a.shard, variants=VARIANTS)
     # two-phase selection first: workers pick keys (engine-free pure numpy).
     tasks = [(i, int(qi), len(queries)) for i, qi in enumerate(queries)]
@@ -2045,7 +2109,7 @@ def main() -> None:
             "sub_rows": [[str(_m), str(_c)] for _m, _c in _sub_rows],
             "tta": bool(getattr(a, "tta", 0)),
             "formula_ppm": float(getattr(a, "formula_ppm", 0.0) or 0.0),
-            "formula_gate_fed": bool(_SE.get("key2formula")),
+            "formula_gate_fed": bool(_SE.get("fppm_idx")),
             "rrs": {v: [round(float(x), 6) for x in rrs[v]] for v in VARIANTS + ["cons"]},
             "pools": pools, "qidx": qidx, "mass_swaps": [int(s) for s in swaps],
             "qhit_lib": "".join("1" if float(x) > 0 else "0" for x in rrs["lib"]),
