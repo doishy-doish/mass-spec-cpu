@@ -1721,6 +1721,7 @@ def main() -> None:
     _pc_got = {}
     _sl_hit = _sl_n = _sl_null = 0
     _sl_mis = []
+    _sl_det = []
     if a.pool_check and _sel_pre:
         _pc_qrows = [int(qi) for qi in queries]
         _pc_held = [str(k) for k in _held]
@@ -1824,6 +1825,21 @@ def main() -> None:
                 _sl_hit += 1
             else:
                 _sl_mis.append((int(_s[1]), _why))
+                try:
+                    _ec, _eg = list(_s[3]), list(_s[4])
+                    if isinstance(_sr, dict):
+                        _gc = [str(k) for k in (_sr.get("cand_keys") or [])]
+                        _gp = [str(k) for k in (_sr.get("pool_keys") or [])]
+                    else:
+                        _gc, _gp = [], []
+                    _fic = next((i for i, (a, b) in enumerate(zip(_ec, _gc)) if a != b), min(len(_ec), len(_gc)))
+                    _fip = next((i for i, (a, b) in enumerate(zip(_eg, _gp)) if a != b), min(len(_eg), len(_gp)))
+                    _sl_det.append({"qi": int(_s[1]), "why": str(_why), "n_ec": len(_ec), "n_gc": len(_gc),
+                        "n_ep": len(_eg), "n_gp": len(_gp), "fi_c": int(_fic), "fi_p": int(_fip),
+                        "ec": [str(k) for k in _ec[_fic:_fic + 3]], "gc": [str(k) for k in _gc[_fic:_fic + 3]],
+                        "ep": [str(k) for k in _eg[_fip:_fip + 3]], "gp": [str(k) for k in _gp[_fip:_fip + 3]]})
+                except Exception:
+                    pass
         print("select-parity hit=" + str(_sl_hit) + "/" + str(_sl_n)
               + " null=" + str(_sl_null) + " mis=" + str(_sl_mis[:8]),
               flush=True)
@@ -2142,6 +2158,7 @@ def main() -> None:
             "pool_parity_rate": (_pc_hit / _pc_n if _pc_n else None),
             "pool_parity_n": int(_pc_n), "pool_parity_nulls": int(_pc_null),
             "select_parity_hit": int(_sl_hit), "select_parity_n": int(_sl_n), "select_parity_nulls": int(_sl_null),
+            "select_parity_detail": _sl_det,
             "keys_total": _ncand + _npool, "n_truths": len(_truths),
             "hit1": _avg([r == 1.0 for r in rrs["z"]]),
             "hit25": _avg([r > 0 for r in rrs["z"]]),
