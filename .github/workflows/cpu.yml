@@ -145,7 +145,7 @@ jobs:
           fi
           test -x "$GITHUB_WORKSPACE/rust-bitvec/target/release/binvec" || { echo "ENGINE BINARY MISSING"; ls -la "$GITHUB_WORKSPACE/rust-bitvec/target/release/" | head -20; exit 1; }
       - name: restore slim cache (miss = parquet fallback, lossless)
-        if: ${{ inputs.task == 'validate' || inputs.task == 'predict' || inputs.task == 'bundle' }}
+        if: ${{ inputs.task == 'validate' || inputs.task == 'predict' || inputs.task == 'bundle' || inputs.task == 'pool-build' }}
         id: slimcache
         uses: actions/cache@v6
         with:
@@ -322,10 +322,10 @@ jobs:
           git diff --cached --quiet || git commit -m "cpu boardkeymap $(date -u +%F)"
           git pull --rebase --autostash origin main
           git push
-      - name: build COCONUT pool (download + stats, never scoring path)
+      - name: build COCONUT pool (download + stats + R1 slim pool-table, never scoring path)
         if: ${{ inputs.task == 'pool-build' }}
         timeout-minutes: 30
-        run: PYTHONPATH=src python scripts/pool_build.py --url https://user.uploads.dev/file/429aaabf359880ee7494fc89ad906a7d.gz --out results/pool-build.json --pool data/coconut_pool.tsv.gz
+        run: PYTHONPATH=src python scripts/pool_build.py --url https://user.uploads.dev/file/429aaabf359880ee7494fc89ad906a7d.gz --out results/pool-build.json --pool data/coconut_pool.tsv.gz --slim-dir data/slim
       - name: "upload pool-build artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'pool-build' }}
         uses: actions/upload-artifact@v7
@@ -333,6 +333,33 @@ jobs:
           name: pool-build-${{ github.run_id }}
           path: results/pool-build.json
           if-no-files-found: error
+      - name: "upload pool-table artifact (M471: artifact BEFORE git)"
+        if: ${{ inputs.task == 'pool-build' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pool-table-${{ github.run_id }}
+          path: data/slim/pool_*
+          if-no-files-found: error
+      - name: commit pool table (R1: raw-readable board, like boardkeymap)
+        if: ${{ inputs.task == 'pool-build' }}
+        run: |
+          git config user.name "mscpu"
+          git config user.email "mscpu@users.noreply.github.com"
+          git add data/slim/pool_keys.json data/slim/pool_smiles.json data/slim/pool_formula.f64.zst data/slim/pool_manifest.json
+          python - <<'PY'
+          import json
+          try:
+              o = json.load(open("results/pool-build.json"))
+              msg = "cpu pool-build R1 pool_n=%s peak_bytes=%s emit=%s" % (
+                  o.get("pool_n"), o.get("pool_peak_bytes"), o.get("emit_note"))
+          except Exception as ex:
+              msg = "cpu pool-build R1 (stats unreadable: %s)" % (ex,)
+          open("/tmp/poolmsg.txt", "w").write(msg + "\n")
+          print(msg)
+          PY
+          git diff --cached --quiet || git commit -F /tmp/poolmsg.txt
+          git pull --rebase --autostash origin main
+          git push
       - name: run mask
         if: ${{ inputs.task == 'validate' }}
         timeout-minutes: 60  # backend auto-cancels hung masks; no manual deadman kills
