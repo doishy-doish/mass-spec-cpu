@@ -34,6 +34,9 @@ import zipfile
 PY_FILES = ["run.py", "slim.py", "validation.py", "metric.py", "predict.py",
             "quality.py", "tower.py", "input_plugs.py", "kernel_bootstrap.py"]
 
+POOL_FILES = ["pool_keys.json", "pool_smiles.json", "pool_formula.f64.zst",
+              "pool_manifest.json"]
+
 
 def sha_file(p: str) -> str:
     h = hashlib.sha256()
@@ -96,6 +99,19 @@ def main() -> None:
         for name in list(man["files"]) + ["manifest.json"]:
             shutil.copy2(os.path.join(a.slim, name),
                          os.path.join(root, "slim", name))
+        pool_present: dict = {}
+        for name in POOL_FILES:
+            p = os.path.join(a.slim, name)
+            if os.path.isfile(p):
+                shutil.copy2(p, os.path.join(root, "slim", name))
+                pool_present[name] = True
+                print(f"BUNDLE pool {name} bytes={os.path.getsize(p)}",
+                      flush=True)
+            else:
+                pool_present[name] = False
+        if not any(pool_present.values()):
+            print("BUNDLE pool absent (R1 not yet run; kernel boards without it)",
+                  flush=True)
         for fn in PY_FILES:
             shutil.copy2(os.path.join(a.py, fn),
                          os.path.join(root, "py", "mscpu", fn) if fn != "kernel_bootstrap.py"
@@ -124,7 +140,8 @@ def main() -> None:
 
         manifest = {"git_sha": a.git_sha, "codec": man.get("codec"),
                     "rows": man.get("rows"), "keys": man.get("keys"),
-                    "weights": weights_present, "files": {}}
+                    "weights": weights_present, "pool": pool_present,
+                    "files": {}}
         for dp, _, fns in os.walk(root):
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)
