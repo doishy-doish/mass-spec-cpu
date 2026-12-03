@@ -1,0 +1,75 @@
+STARTED mask=cross shard=0
+ENGINE-UP ok=True size=11614040 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=36 memavail_mb=14444
+PHASE load rss_mb=6428 memavail_mb=8688
+PHASE split rss_mb=6573 memavail_mb=8532
+PHASE skeys rss_mb=6599 memavail_mb=8509
+PHASE select rss_mb=7319 memavail_mb=7566
+LEAKAUDIT truths=52 skeyset=52 cand=52 pool=0 libspec=0 libmeta=0 subspec=0 submeta=0
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW FFIYWQRJIFLOSB skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW FFIYWQRJIFLOSB skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW NWHYKHJKAYMMRY skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW NWHYKHJKAYMMRY skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW NWHYKHJKAYMMRY skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=absent sub=absent
+PHASE preload rss_mb=7295 memavail_mb=6847
+PRECOMPUTE-DONE queries=52
+QUERY done=5 of=52
+QUERY done=10 of=52
+QUERY done=15 of=52
+QUERY done=20 of=52
+QUERY done=25 of=52
+QUERY done=30 of=52
+QUERY done=35 of=52
+QUERY done=40 of=52
+QUERY done=45 of=52
+QUERY done=50 of=52
+PHASE subscore rss_mb=1039 memavail_mb=13127
+PHASE write rss_mb=1040 memavail_mb=13171
+DONE n=52
