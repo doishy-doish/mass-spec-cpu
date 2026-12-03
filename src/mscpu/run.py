@@ -1767,6 +1767,15 @@ def main() -> None:
     del lib_by_key
     del key2smi
     del key2neutral
+    if not _SE.get("erun"):
+        # Knob B: detach the 246 query spectra (views pin whole batch/store
+        # buffers past del T/S). aslist copies to plain float lists (KBs);
+        # wire format unchanged (consumers aslist either way).
+        try:
+            _SE["qmzs"] = {qi: nh.aslist(_SE["qmzs"][qi]) for qi in list(_SE["qmzs"])}
+            _SE["qints"] = {qi: nh.aslist(_SE["qints"][qi]) for qi in list(_SE["qints"])}
+        except Exception:
+            pass
     if _SE.get("erun"):
         # E1 SIZE-FIX: queries resolve by row-ref in the engine; qmzs/qints
         # are never read on this path (score_one + TTA both branch on erun)
@@ -1781,6 +1790,11 @@ def main() -> None:
               flush=True)
     del T
     del S
+    try:
+        import gc as _gc2
+        _gc2.collect()
+    except Exception:
+        pass
     _rss, _avail = _mem_state()
     print("precompute done queries=" + str(len(queries))
           + " jobs=" + str(a.jobs) + " rss_mb=" + str(_rss) + " memavail_mb=" + str(_avail),
