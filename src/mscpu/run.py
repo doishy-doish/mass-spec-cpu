@@ -686,6 +686,23 @@ def select_task(task):
                 pool_keys, _SE.get("key2inst") or {}, _SE.get("qinst", {}).get(qi, ""))
         except Exception:
             pass
+    # FPPM-GATE: formula-consistent candidates only, when a pool feeds key2formula.
+    # Unfed (no key2formula map) => honest no-op; non-empty keep required (never empty the pool).
+    _fppm_v = 0.0
+    try:
+        _fppm_v = float((_SE.get("formula_ppm") or 0.0))
+    except Exception:
+        _fppm_v = 0.0
+    _fmap = _SE.get("key2formula") or {}
+    if _fppm_v and _fmap:
+        try:
+            _qq = _SE["qnm"].get(qi)
+            _kept = [k for k in cand_keys if IP.formula_consistent(_qq, _fmap.get(k, ""), ppm=_fppm_v)]
+            if _kept:
+                cand_keys = _kept
+                cand_set = set(cand_keys)
+        except Exception:
+            pass
     tsel = (time.perf_counter() - t0) * 1000.0
     return (qpos, qi, total, cand_keys, pool_keys, prec_q, tsel)
 
@@ -972,6 +989,19 @@ def main() -> None:
     if "tta" in (a.out_suffix or "").lower():
         try:
             a.tta = 1
+        except Exception:
+            pass
+    # FPPM (formula gate live, default-OFF legacy-identical; suffix rider per M235 25-input cap).
+    # -fppm => 8.5ppm neutral-mass formula gate over key2formula when present; unfed => honest no-op.
+    _fppm = _re.search(r"fppm(\d+(?:\.\d+)?)", str(a.out_suffix or "").lower())
+    if _fppm:
+        try:
+            a.formula_ppm = float(_fppm.group(1))
+        except Exception:
+            pass
+    elif "fppm" in str(a.out_suffix or "").lower():
+        try:
+            a.formula_ppm = 8.5
         except Exception:
             pass
     # N-STUBS (default-OFF, legacy-identical; no new workflow inputs: the
@@ -2011,6 +2041,8 @@ def main() -> None:
             "sub_violations": list(_sub_viol or []),
             "sub_rows": [[str(_m), str(_c)] for _m, _c in _sub_rows],
             "tta": bool(getattr(a, "tta", 0)),
+            "formula_ppm": float(getattr(a, "formula_ppm", 0.0) or 0.0),
+            "formula_gate_fed": bool(_SE.get("key2formula")),
             "rrs": {v: [round(float(x), 6) for x in rrs[v]] for v in VARIANTS + ["cons"]},
             "pools": pools, "qidx": qidx, "mass_swaps": [int(s) for s in swaps],
             "qhit_lib": "".join("1" if float(x) > 0 else "0" for x in rrs["lib"]),
