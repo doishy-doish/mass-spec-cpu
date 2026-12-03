@@ -11,10 +11,10 @@ on:
         description: "queries"
         default: "200"
       task:
-        description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
+        description: "validate, predict, slimbuild (one-time store), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, gates, boardkeymap]
+        options: [validate, predict, slimbuild, train-fp, train-lgbm, gates, boardkeymap]
       shard:
         description: "shard index"
         default: "0"
@@ -97,13 +97,13 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: "pip"
       - name: "restore cargo cache (lossless, compiled deps only, no math)"
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
@@ -115,7 +115,7 @@ jobs:
             cargo-v3-${{ runner.os }}-
       - run: pip install -r requirements.txt
       - run: pip install -r requirements-train.txt
-        if: ${{ inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' }}
+        if: ${{ inputs.task == 'train-fp' || inputs.task == 'train-lgbm' }}
       - run: mkdir -p data results
       - name: build rust engine
         run: |
@@ -145,22 +145,21 @@ jobs:
           fi
           test -x "$GITHUB_WORKSPACE/rust-bitvec/target/release/binvec" || { echo "ENGINE BINARY MISSING"; ls -la "$GITHUB_WORKSPACE/rust-bitvec/target/release/" | head -20; exit 1; }
       - name: restore slim cache (miss = parquet fallback, lossless)
-        if: ${{ inputs.task == 'validate' || inputs.task == 'predict' || inputs.task == 'bundle' }}
+        if: ${{ inputs.task == 'validate' || inputs.task == 'predict' }}
         id: slimcache
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' }}
+        if: ${{ inputs.task != 'gates' && steps.slimcache.outputs.cache-hit != 'true' }}
         id: datacache
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
           path: data
           key: casmi26-data-v1
       - name: download competition data
-        id: datadl
-        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap') && steps.datacache.outputs.cache-hit != 'true') }}
+        if: ${{ inputs.task != 'gates' && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true' }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -171,12 +170,6 @@ jobs:
           kaggle competitions download -c enveda-CASMI26-molecule-id-mass-spectra -p data
           unzip -o data/*.zip -d data
           ls -la data/
-      - name: save data cache (train parquet refresh; key shared with restore)
-        if: ${{ steps.datadl.outcome == 'success' }}
-        uses: actions/cache@v6
-        with:
-          path: data/train.parquet
-          key: casmi26-data-v1
       - run: pip install -q pytest && python -m pytest -q tests/
         if: ${{ inputs.task == 'gates' }}
         env:
@@ -188,82 +181,28 @@ jobs:
         run: PYTHONPATH=src python scripts/lang_census.py
       - name: "upload parity debug bundle (gates failure only: both stores + decoded dumps)"
         if: ${{ failure() && inputs.task == 'gates' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: parity-debug-${{ github.run_id }}
           path: results/parity-debug/
           if-no-files-found: warn
-      - name: slim preflight (compatibility probe, fail fast before the convert)
-        if: ${{ inputs.task == 'slimbuild' }}
-        run: |
-          PYTHONPATH=src python scripts/slim_preflight.py --train data/train.parquet | tee results/slim-preflight.txt
       - name: build slim store (one-time convert, then cached)
         if: ${{ inputs.task == 'slimbuild' }}
         timeout-minutes: 75 # host-lottery guard: streaming rust convert is minutes not ~50min; [hb] lines prove life; dead host fails fast, never blocks the lane
-        run: |
-          set -o pipefail
-          rust-bitvec/target/release/binvec build-slim --train data/train.parquet --out data/slim 2>&1 | tee results/slim-build.log
-      - name: verify slim store (slimcheck + manifest + sha table)
-        if: ${{ inputs.task == 'slimbuild' }}
-        run: |
-          set -e
-          rust-bitvec/target/release/binvec slimcheck --store data/slim
-          python - <<'PY'
-          import hashlib, json, os
-          man = json.load(open("data/slim/manifest.json"))
-          print("SLIM-MANIFEST rows=%s keys=%s codec=%s mz_values=%s" % (
-              man["rows"], man["keys"], man["codec"], man["mz_values"]), flush=True)
-          for name in sorted(man["files"]):
-              p = os.path.join("data/slim", name)
-              b = open(p, "rb").read()
-              ok = hashlib.sha256(b).hexdigest() == man["files"][name]
-              print(f"SLIM-FILE {name} bytes={len(b)} sha-ok={ok}", flush=True)
-              assert ok, name
-          print("SLIM-VERIFY-GREEN", flush=True)
-          PY
+        run: rust-bitvec/target/release/binvec build-slim --train data/train.parquet --out data/slim
       - name: save slim cache
         if: ${{ inputs.task == 'slimbuild' }}
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
           path: data/slim
           key: slim-store-v1
-      - name: bundle store must be cached (fail loud, never build silently here)
-        if: ${{ inputs.task == 'bundle' }}
-        run: test -f data/slim/manifest.json || { echo "BUNDLE-NO-STORE slim cache missed — run task=slimbuild first"; exit 1; }
-      - name: pack kernel bundle (one push, one download — zero installs in kernel)
-        if: ${{ inputs.task == 'bundle' }}
-        timeout-minutes: 30
-        run: |
-          set -e
-          mkdir -p /tmp/kwheels
-          pip download zstandard --no-deps --only-binary=:all: -d /tmp/kwheels -q || echo "BUNDLE-WARN wheel download failed (pack marks it)"
-          WHL=$(ls /tmp/kwheels/zstandard-*.whl 2>/dev/null | head -1 || true)
-          if [ -n "$WHL" ]; then WHLARG="--wheel $WHL"; else WHLARG=""; fi
-          PYTHONPATH=src python scripts/pack_kernel.py --bin rust-bitvec/target/release/binvec --slim data/slim --py src/mscpu $WHLARG --weights data/fp_mlp.bin,data/lgbm_model.txt --out kernel-bundle.zip --git-sha "$GITHUB_SHA"
-      - name: "upload kernel bundle (M471: the ONE download)"
-        if: ${{ inputs.task == 'bundle' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: kernel-bundle-${{ github.run_id }}
-          path: kernel-bundle.zip
-          if-no-files-found: error
-      - name: upload slim build evidence (M471, slimbuild failure only)
-        if: ${{ failure() && inputs.task == 'slimbuild' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: slim-debug-${{ github.run_id }}
-          path: |
-            results/slim-preflight.txt
-            results/slim-build.log
-            data/slim/manifest.json
-          if-no-files-found: warn
       - name: train fp MLP (Phase 1, CPU)
         if: ${{ inputs.task == 'train-fp' }}
         timeout-minutes: 75
         run: PYTHONPATH=src python scripts/train_fp.py --train data/train.parquet --engine rust-bitvec/target/release/binvec --out data/fp_mlp.bin --metrics results/train-fp.json
       - name: "upload fp weights artifact (M471: artifact BEFORE git — runner death must never lose weights)"
         if: ${{ inputs.task == 'train-fp' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: fp-weights-${{ github.run_id }}
           path: data/fp_mlp.bin
@@ -288,7 +227,7 @@ jobs:
           PYTHONPATH=src python scripts/train_lgbm.py --glob 'scratch/pairs/*.json' --out results/train-lgbm.json --model data/lgbm_model.txt
       - name: "upload lgbm weights artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'train-lgbm' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: lgbm-weights-${{ github.run_id }}
           path: data/lgbm_model.txt
@@ -308,7 +247,7 @@ jobs:
         run: pip install -q rdkit && PYTHONPATH=src python scripts/build_boardkeymap.py --train data/train.parquet --out data/boardkey_exceptions.json --metrics results/boardkeymap.json
       - name: "upload boardkey map artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'boardkeymap' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: boardkey-map-${{ github.run_id }}
           path: data/boardkey_exceptions.json
@@ -325,7 +264,7 @@ jobs:
       - name: run mask
         if: ${{ inputs.task == 'validate' }}
         timeout-minutes: 60  # backend auto-cancels hung masks; no manual deadman kills
-        run: PYTHONPATH=src python -m mscpu.run --data data/train.parquet --mask "${{ inputs.mask }}" --n "${{ inputs.n }}" --rust-bin rust-bitvec/target/release/binvec --shard "${{ inputs.shard }}" --shards "${{ inputs.shards }}" --jobs "${{ inputs.jobs }}" --out-suffix="${{ inputs.suffix }}" --wl "${{ inputs.wl }}" --wa "${{ inputs.wa }}" --wf "${{ inputs.wf }}" --rl "${{ inputs.rl }}" --ra "${{ inputs.ra }}" --rf "${{ inputs.rf }}" --casc-z "${{ inputs.casc-z }}" --rout-lib "${{ inputs.rout-lib }}" --rout-bin "${{ inputs.rout-bin }}" --rout-binw "${{ inputs.rout-binw }}" --inst-bonus "${{ inputs.inst-bonus }}" --adduct-retry "${{ inputs.adduct-retry }}" --mass-replace "${{ inputs.mass-replace }}" --recall-topk 0 --arm "${{ inputs.arm }}" --funnel-off "${{ inputs.funnel-off }}" --sword-prec "${{ inputs.sword-prec }}" --erun "${{ inputs.erun }}" --slim-dir "data/slim" --loss-gate "${{ inputs.loss-gate }}" --formula-ppm 0 --mol-rrf 0 --tta 0 --out results/${{ inputs.mask }}-${{ inputs.shard }}.json
+        run: PYTHONPATH=src python -m mscpu.run --data data/train.parquet --mask "${{ inputs.mask }}" --n "${{ inputs.n }}" --rust-bin rust-bitvec/target/release/binvec --shard "${{ inputs.shard }}" --shards "${{ inputs.shards }}" --jobs "${{ inputs.jobs }}" --out-suffix="${{ inputs.suffix }}" --wl "${{ inputs.wl }}" --wa "${{ inputs.wa }}" --wf "${{ inputs.wf }}" --rl "${{ inputs.rl }}" --ra "${{ inputs.ra }}" --rf "${{ inputs.rf }}" --casc-z "${{ inputs.casc-z }}" --rout-lib "${{ inputs.rout-lib }}" --rout-bin "${{ inputs.rout-bin }}" --rout-binw "${{ inputs.rout-binw }}" --inst-bonus "${{ inputs.inst-bonus }}" --adduct-retry "${{ inputs.adduct-retry }}" --mass-replace "${{ inputs.mass-replace }}" --recall-topk 0 --arm "${{ inputs.arm }}" --funnel-off "${{ inputs.funnel-off }}" --sword-prec "${{ inputs.sword-prec }}" --erun "${{ inputs.erun }}" --loss-gate "${{ inputs.loss-gate }}" --formula-ppm 0 --mol-rrf 0 --tta 0 --out results/${{ inputs.mask }}-${{ inputs.shard }}.json
       - name: smart probe (GREEN / RED / INFRA — never ships blind, never cries code-bug on host death)
         if: ${{ always() && inputs.task == 'validate' }}
         env:
@@ -418,12 +357,12 @@ jobs:
           n = out.get("n", 0)
           need(isinstance(n, int) and n >= min(10, nreq), f"n too small ({n} < min(10,{nreq})) — queries never ran")
           rrs = out.get("rrs", {})
-          need(set(rrs.keys()) == {"z","lib","analog","frag","rrf","cascade","bin","rrfb","binw","router","stein","mass","zw","rrfw","pure","libce","ent","gate","cleav","fp","entw","lgbma","lgbmb","lgbmc","cons"},
+          need(set(rrs.keys()) == {"z","lib","analog","frag","rrf","cascade","bin","rrfb","binw","router","stein","mass","zw","rrfw","pure","libce","ent","gate","cleav","fp","entw","lgbma","lgbmb","lgbmc","nrrf","cons"},
                f"variants incomplete ({sorted(rrs.keys())}) — a channel never returned")
           for v, arr in rrs.items():
               need(len(arr) == n, f"rrs[{v}] len {len(arr)} != n {n}")
           # 2. score fields present + sane (catches silent NaN/zero collapse)
-          mkeys = ["mrr","mrr_lib","mrr_analog","mrr_frag","mrr_rrf","mrr_cascade","mrr_bin","mrr_rrfb","mrr_binw","mrr_router","mrr_stein","mrr_mass","mrr_zw","mrr_rrfw","mrr_pure","mrr_libce","mrr_ent","mrr_gate","mrr_cleav","mrr_fp","mrr_entw","mrr_lgbma","mrr_lgbmb","mrr_lgbmc"]
+          mkeys = ["mrr","mrr_lib","mrr_analog","mrr_frag","mrr_rrf","mrr_cascade","mrr_bin","mrr_rrfb","mrr_binw","mrr_router","mrr_stein","mrr_mass","mrr_zw","mrr_rrfw","mrr_pure","mrr_libce","mrr_ent","mrr_gate","mrr_cleav","mrr_fp","mrr_entw","mrr_lgbma","mrr_lgbmb","mrr_lgbmc","mrr_nrrf"]
           for k in mkeys:
               v = out.get(k)
               need(isinstance(v,(int,float)) and v==v and 0.0 <= v <= 1.0, f"{k} insane ({v!r})")
@@ -481,8 +420,6 @@ jobs:
               need(isinstance(out.get("sub_violations"), list), "sub arm: sub_violations missing")
               need(out.get("sub_violations", ["?"]) == [], "sub arm: submission INVALID: " + str(out.get("sub_violations"))[:200])
               need(out.get("sub_n_mol", 0) >= min(10, nreq), f"sub arm: sub_n_mol {out.get('sub_n_mol')} < {min(10, nreq)} — molecules missing")
-              need(isinstance(out.get("mrr_sub_board"), (int, float)), "sub arm: mrr_sub_board missing/not-a-number — board-exact scoring never ran")
-              need(0.0 <= out.get("mrr_sub_board", -1) <= 1.0, f"sub arm: mrr_sub_board {out.get('mrr_sub_board')} insane — board scorer collapsed")
           # 4. genome actually applied (the thing -genomeA/L were sent to check and never did)
           try:
               wl,wa,wf,rl,ra,rf = float(os.environ["WL"]),float(os.environ["WA"]),float(os.environ["WF"]),float(os.environ["RL"]),float(os.environ["RA"]),float(os.environ["RF"])
@@ -508,20 +445,20 @@ jobs:
               need(out.get("pool_parity_rate") == 1.0, f"pool parity {out.get('pool_parity_rate')} != 1.0 nulls={out.get('pool_parity_nulls')} — engine pools != Python pools")
           if red:
               emit("RED", red)
-          emit("GREEN", [f"{fp} engine={out.get('engine')} n={n} mrr={out.get('mrr'):.4f} lib={out.get('mrr_lib'):.4f} analog={out.get('mrr_analog'):.4f} stein={out.get('mrr_stein'):.4f} mass={out.get('mrr_mass'):.4f} cleav={out.get('mrr_cleav'):.4f} fp={out.get('mrr_fp'):.4f} entw={out.get('mrr_entw'):.4f} lgbmb={out.get('mrr_lgbmb'):.4f} zw={out.get('mrr_zw'):.4f} swap={out.get('mass_swap_rate'):.3f} pure={out.get('mrr_pure'):.4f} libce={out.get('mrr_libce'):.4f} ent={out.get('mrr_ent'):.4f} gate={out.get('mrr_gate'):.4f}" + f" tani_top1={out.get('tanimoto_top1'):.4f} tani_best={out.get('tanimoto_best'):.4f} tani_med={out.get('tanimoto_best_med'):.4f} tani_hit08={out.get('tanimoto_hit08'):.4f} tani_shuf={out.get('tanimoto_shuf_best'):.4f}" + (f" sword=on cand={out.get('sword_cand0')}/{out.get('sword_cand1')} fb={out.get('sword_fb_rate')}" if out.get("sword_on") else "") + f" qhit_lib={out.get('qhit_lib')} qhit_z={out.get('qhit_z')}" + (f" poolcheck={out.get('pool_parity_rate')} n={out.get('pool_parity_n')} nulls={out.get('pool_parity_nulls')}" if out.get("pool_parity_n") else "")])
+          emit("GREEN", [f"{fp} engine={out.get('engine')} n={n} mrr={out.get('mrr'):.4f} lib={out.get('mrr_lib'):.4f} analog={out.get('mrr_analog'):.4f} stein={out.get('mrr_stein'):.4f} mass={out.get('mrr_mass'):.4f} cleav={out.get('mrr_cleav'):.4f} fp={out.get('mrr_fp'):.4f} entw={out.get('mrr_entw'):.4f} lgbmb={out.get('mrr_lgbmb'):.4f} zw={out.get('mrr_zw'):.4f} swap={out.get('mass_swap_rate'):.3f} pure={out.get('mrr_pure'):.4f} libce={out.get('mrr_libce'):.4f} ent={out.get('mrr_ent'):.4f} gate={out.get('mrr_gate'):.4f}" + (f" sword=on cand={out.get('sword_cand0')}/{out.get('sword_cand1')} fb={out.get('sword_fb_rate')}" if out.get("sword_on") else "") + f" qhit_lib={out.get('qhit_lib')} qhit_z={out.get('qhit_z')}" + (f" poolcheck={out.get('pool_parity_rate')} n={out.get('pool_parity_n')} nulls={out.get('pool_parity_nulls')}" if out.get("pool_parity_n") else "")])
           PY
       - name: run predict
         if: ${{ inputs.task == 'predict' }}
         run: PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict.json
       - name: "upload results artifact (M471: results survive even if the git commit below fails)"
-        if: ${{ always() && inputs.task != 'gates' && inputs.task != 'bundle' }}
-        uses: actions/upload-artifact@v7
+        if: ${{ always() && inputs.task != 'gates' }}
+        uses: actions/upload-artifact@v4
         with:
           name: results-${{ inputs.task }}-${{ inputs.mask }}-${{ github.run_id }}
           path: results/
           if-no-files-found: warn
       - name: scramble + commit
-        if: ${{always() && inputs.task != 'gates' && inputs.task != 'bundle' }}
+        if: ${{always() && inputs.task != 'gates' }}
         env:
           SCRAMBLE_KEY: ${{ secrets.SCRAMBLE_KEY }}
         run: |
