@@ -642,20 +642,14 @@ pub fn build_pool_main(
     slim_smiles_json: Option<&str>,
     out: &str,
 ) {
-    use std::io::Read;
     let t0 = std::time::Instant::now();
     hb(&t0, "start", &format!("tsv={}", tsv));
     let raw =
         std::fs::read(tsv).unwrap_or_else(|e| panic!("build-pool: read {}: {}", tsv, e));
-    let text: String = if raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
-        let mut s = String::new();
-        flate2::read::GzDecoder::new(&raw[..])
-            .read_to_string(&mut s)
-            .expect("build-pool: gunzip");
-        s
-    } else {
-        String::from_utf8(raw).expect("build-pool: tsv not UTF-8")
-    };
+    if raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
+        panic!("build-pool: got gzip bytes; gunzip first (python gzip) then pass plain TSV (no flate2 on runner)");
+    }
+    let text: String = String::from_utf8(raw).expect("build-pool: tsv not UTF-8");
     // First-wins dedupe on truncated key14 (mirrors parse_pool_lines).
     let mut coconut_keys: Vec<String> = Vec::new();
     let mut coconut_formula: std::collections::HashMap<String, String> =

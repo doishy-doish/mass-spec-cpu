@@ -196,7 +196,11 @@ def _run_build_pool(tmp_path):
     os.makedirs(out)
     _sh.copy(os.path.join(str(tmp_path), "keys.json"), os.path.join(out, "keys.json"))
     _sh.copy(os.path.join(str(tmp_path), "smiles.json"), os.path.join(out, "smiles.json"))
-    p = _sp.run([BIN, "build-pool", "--tsv", os.path.join(str(tmp_path), "pool.tsv.gz"), "--train-keys", os.path.join(out, "keys.json"), "--out", out], capture_output=True, text=True, timeout=300)
+    import gzip as _gz2
+    _plain = os.path.join(str(tmp_path), "pool.tsv")
+    with _gz2.open(os.path.join(str(tmp_path), "pool.tsv.gz"), "rt") as _f:
+        open(_plain, "w").write(_f.read())
+    p = _sp.run([BIN, "build-pool", "--tsv", _plain, "--train-keys", os.path.join(out, "keys.json"), "--out", out], capture_output=True, text=True, timeout=300)
     assert p.returncode == 0, "build-pool failed: %s" % ((p.stderr or "")[-800:])
     return out
 
