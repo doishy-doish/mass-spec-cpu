@@ -125,3 +125,44 @@ def test_pool_held_strip_covers_pool_keys():
     kept = [k for k in pool_keys if k not in held]
     assert kept == ["K2", "K3"], "held-strip by key: %r" % (kept,)
     assert not (set(kept) & held), "no held key survives"
+
+
+def test_fppm_filter_parity_with_formula_consistent():
+    """R2: fppm_filter matches formula_consistent key-for-key (M262/M258).
+
+    Same verdicts incl. unknown-formula-open (NaN/missing pass), ppm edge,
+    unfed no-op, invalid-qnm no-op, and non-empty keep. formula_consistent is
+    the oracle; the gate must never disagree with it.
+    """
+    from mscpu import input_plugs as IP
+    from mscpu import run as RUN
+
+    pool_keys = ["K-GLU", "K-WTR", "K-UNK", "K-XXX"]
+    formula = {"K-GLU": "C6H12O6", "K-WTR": "H2O",
+               "K-UNK": "NOPE-NOPE", "K-XXX": ""}
+    import pool_build as PB
+    masses = PB.pool_masses(pool_keys, formula)
+    idx = {k: i for i, k in enumerate(pool_keys)}
+    q = float(IP.formula_mass("C6H12O6"))
+    for ppm in (8.5, 1.0, 100.0):
+        got = RUN.fppm_filter(pool_keys, q, ppm, idx, masses)
+        exp = [k for k in pool_keys
+               if IP.formula_consistent(q, formula.get(k, ""), ppm=ppm)]
+        if not exp:
+            exp = list(pool_keys)
+        assert got == exp, "ppm=%r got=%r exp=%r" % (ppm, got, exp)
+    assert "K-UNK" in RUN.fppm_filter(pool_keys, q, 0.5, idx, masses)
+    assert "K-XXX" in RUN.fppm_filter(pool_keys, q, 0.5, idx, masses)
+    assert RUN.fppm_filter(pool_keys, q, 8.5, {}, []) == pool_keys
+    assert RUN.fppm_filter(pool_keys, None, 8.5, idx, masses) == pool_keys
+    assert RUN.fppm_filter(pool_keys, q, 0.0, idx, masses) == pool_keys
+    assert RUN.fppm_filter(["K-WTR"], q, 0.001,
+                           {"K-WTR": 0}, [masses[1]]) == ["K-WTR"]
+
+
+def test_fppm_filter_missing_index_passes_open():
+    """Keys absent from the pool index pass open (never silently dropped)."""
+    from mscpu import run as RUN
+    idx = {"K1": 0}
+    assert RUN.fppm_filter(["K1", "GHOST"], 180.063, 8.5,
+                           idx, [180.063]) == ["K1", "GHOST"]
