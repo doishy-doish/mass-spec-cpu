@@ -116,32 +116,25 @@ def load_table(path: str, train: bool = True) -> dict:
 
     Single pass (Knob A): strings/prec/adduct + spectra + CE all come from the
     SAME iter_batches window. No batch.to_pydict() call (it materialized the
-    ragged ms2 lists at ~36KB/row and OOMed every full load at batch 2), no
-    second pq.read_table for CE. Wire format unchanged (views -> bit-identical JSON).
+    ragged ms2 lists at ~36KB/row and OOMed every full load at batch 2).
+    CE still rides the proven _load_ce_column helper (scalar/list column,
+    tens of MB transient -- not the OOM driver). Wire format unchanged.
     """
     try:
         import pyarrow.parquet as pq
     except ImportError:
         raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
-    ce_col = "collision_energy_ev"
     if train:
         want = ["inchikey14", "normalized_smiles", "precursor_mz",
                 "adduct", "instrument_type", "ms2_mzs",
-                "ms2_normalized_intensities", ce_col]
+                "ms2_normalized_intensities"]
     else:
         want = ["molecule_id", "precursor_mz", "adduct",
-                "ms2_mzs", "ms2_normalized_intensities", ce_col]
+                "ms2_mzs", "ms2_normalized_intensities"]
     pf = pq.ParquetFile(path, memory_map=True)
-    try:
-        _schema_names = set(pf.schema.names)
-    except Exception:
-        _schema_names = set(want)
-    if ce_col not in _schema_names:
-        want = [c for c in want if c != ce_col]
     nb = pf.num_row_groups
     key14, smiles, instrument, mid = [], [], [], []
-    prec, adduct, mzs, ints, ce_all = [], [], [], [], []
-    _has_ce = ce_col in want
+    prec, adduct, mzs, ints = [], [], [], []
     seen = 0
     for bi, batch in enumerate(pf.iter_batches(batch_size=250_000, columns=want)):
         n = batch.num_rows
@@ -155,14 +148,6 @@ def load_table(path: str, train: bool = True) -> dict:
             mid.extend(str(x) for x in batch.column(_idx["molecule_id"]).to_pylist())
         prec.extend(float(x) for x in batch.column(_idx["precursor_mz"]).to_pylist())
         adduct.extend(str(x) for x in batch.column(_idx["adduct"]).to_pylist())
-        if _has_ce:
-            try:
-                _ce_pylist = batch.column(_idx[ce_col]).to_pylist()
-            except Exception:
-                _ce_pylist = [None] * n
-            ce_all.extend(_ce_single(v) for v in _ce_pylist)
-        else:
-            ce_all.extend([None] * n)
         _mcol = batch.column(_idx["ms2_mzs"])
         _icol = batch.column(_idx["ms2_normalized_intensities"])
         _mv = _mcol.flatten().to_numpy(zero_copy_only=False)
@@ -188,9 +173,10 @@ def load_table(path: str, train: bool = True) -> dict:
     T["ints"] = ints
     _ = nb
     assert len(T["prec"]) == n
-    if len(ce_all) != n:
-        ce_all = (ce_all + [None] * n)[:n]
-    T["ce"] = ce_all
+    try:
+        T["ce"] = _load_ce_column(path, n)
+    except Exception:
+        T["ce"] = [None] * n
     return T
 
 
