@@ -129,3 +129,41 @@ def test_dummy_rss_tripwire():
     peak_mb = int(p.stdout.strip().split()[-1]) / 1024.0
     print("rss-child peak=%.1fMB" % (peak_mb,))
     assert peak_mb < RSS_BUDGET_MB, "universe peak %.1fMB >= %dMB" % (peak_mb, RSS_BUDGET_MB)
+
+
+def test_dummy_pool_mass_wall():
+    # G0e (R1): the pool gate path ships with a seconds-scale dummy in the
+    # same push. Mirrors write_pool's mass stage: formula_mass ONCE per
+    # unique formula over a synthetic key universe, then a vectorized
+    # shortlist mask (searchsorted window, train-shaped masses). No numpy,
+    # no zstandard, stdlib random only, deterministic seed.
+    import sys as _sys
+    _sys.path.insert(0, "src")
+    from mscpu import input_plugs as IP
+
+    r = random.Random(SEED)
+    els = ["C", "H", "N", "O", "S", "P", "F", "Cl", "Br"]
+    forms = ["C%dH%dN%dO%d" % (r.randrange(1, 20), r.randrange(1, 40),
+                               r.randrange(0, 6), r.randrange(0, 12))
+             for _ in range(2000)]
+    uniq = list(dict.fromkeys(forms))
+
+    def _masses():
+        return [IP.formula_mass(f) for f in uniq]
+
+    masses = _wall("pool-mass-once-per-formula", _masses)
+    assert len(masses) == len(uniq), "got=%d exp=%d" % (len(masses), len(uniq))
+    bad = [m for m in masses if not (m == m and m > 0)]
+    assert not bad, "all synthetic masses finite, bad=%d" % len(bad)
+    train_masses = sorted([r.uniform(100.0, 1500.0) for _ in range(30000)])
+
+    def _mask():
+        out = 0
+        for m in masses[:200]:
+            lo = nh.searchsorted(train_masses, m - 50.0)
+            hi = nh.searchsorted(train_masses, m + 50.0, "right")
+            out += hi - lo
+        return out
+
+    hits = _wall("pool-mass-window", _mask)
+    assert hits >= 0, "hits=%r" % (hits,)
