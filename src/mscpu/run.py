@@ -992,14 +992,17 @@ def main() -> None:
         except Exception:
             pass
     # FPPM (formula gate live, default-OFF legacy-identical; suffix rider per M235 25-input cap).
-    # -fppm => 8.5ppm neutral-mass formula gate over key2formula when present; unfed => honest no-op.
-    _fppm = _re.search(r"fppm(\d+(?:\.\d+)?)", str(a.out_suffix or "").lower())
-    if _fppm:
+    # Bare fppm (any canary tail, e.g. -fppm1) => 8.5ppm; explicit value only as
+    # -fppm<ppm>ppm (e.g. -fppm20ppm). Unfed (no key2formula) => honest no-op.
+    # (V1c: canary digits used to parse as the ppm value; fixed 2026-12-03.)
+    _fppm_s = str(a.out_suffix or "").lower()
+    _fppm_m = _re.findall(r"fppm(\d+(?:\.\d+)?)ppm", _fppm_s)
+    if _fppm_m:
         try:
-            a.formula_ppm = float(_fppm.group(1))
+            a.formula_ppm = float(_fppm_m[0])
         except Exception:
             pass
-    elif "fppm" in str(a.out_suffix or "").lower():
+    elif "fppm" in _fppm_s:
         try:
             a.formula_ppm = 8.5
         except Exception:
