@@ -14,7 +14,7 @@ on:
         description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, gates, boardkeymap]
+        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, gates, boardkeymap, pool-build]
       shard:
         description: "shard index"
         default: "0"
@@ -322,6 +322,17 @@ jobs:
           git diff --cached --quiet || git commit -m "cpu boardkeymap $(date -u +%F)"
           git pull --rebase --autostash origin main
           git push
+      - name: build COCONUT pool (download + stats, never scoring path)
+        if: ${{ inputs.task == 'pool-build' }}
+        timeout-minutes: 30
+        run: PYTHONPATH=src python scripts/pool_build.py --url https://user.uploads.dev/file/429aaabf359880ee7494fc89ad906a7d.gz --out results/pool-build.json --pool data/coconut_pool.tsv.gz
+      - name: "upload pool-build artifact (M471: artifact BEFORE git)"
+        if: ${{ inputs.task == 'pool-build' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pool-build-${{ github.run_id }}
+          path: results/pool-build.json
+          if-no-files-found: error
       - name: run mask
         if: ${{ inputs.task == 'validate' }}
         timeout-minutes: 60  # backend auto-cancels hung masks; no manual deadman kills
