@@ -601,12 +601,28 @@ struct EngineParams {
     /// training. Observation only — never touches scoring. 0 = off.
     #[serde(default = "def0")]
     dump_scores: f64,
+    /// N3: candidate prune window contract (0 = off; engine honors it
+    /// once the window cut is implemented; ignored until then).
+    #[serde(default = "def0")]
+    prune_window: f64,
+    /// N5-adjacent: lib strong-hit gate threshold (0 = off; the Python
+    /// side currently measures would-gate only, never gates).
+    #[serde(default = "def0")]
+    lib_tau: f64,
+    /// fp_neural hook: additive neural channel weight (0 = off).
+    #[serde(default = "def0")]
+    fp_neural: f64,
     /// E1: engine-owned store. Slim dir path; when set, the engine loads it
     /// at startup and resolves library + query spectra from it on demand —
     /// no preload chunks, no per-query spectra JSON. Python sends keys +
     /// row refs only. None = protocol v2 (preload chunks) as before.
     #[serde(default)]
     store: Option<String>,
+    /// B1 held-row filter (M1259): keys that must never receive spectra.
+    /// t2/sub held molecules ride as metadata-only candidates; the parquet
+    /// path has no store to fill from, so slim fills nothing either.
+    #[serde(default)]
+    held: Vec<String>,
     /// WIN-FIRST Phase 1: trained spectrum->Morgan MLP weights file
     /// (data/fp_mlp.bin layout, TRAIN_PLAN). None = fp channel stays
     /// quarantined at 0.0 (safe default until weights land).
@@ -634,7 +650,11 @@ impl EngineParams {
             funnel_off: 0.0,
             lossgate: 0.0,
             dump_scores: 0.0,
+            prune_window: 0.0,
+            lib_tau: 0.0,
+            fp_neural: 0.0,
             store: None,
+            held: Vec::new(),
             fp_weights: None,
         }
     }
@@ -843,6 +863,11 @@ struct EngineReply {
     /// in the query's cand_keys order. Zero extra math (cols clone).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scores: Option<HashMap<String, Vec<f64>>>,
+    /// LGBM pairs: engine-side column order for scores (B1 held-strip +
+    /// missing-slim keys shorten columns vs sent cand_keys; Python aligns
+    /// by this order instead of length-guessing). Dump-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    score_keys: Option<Vec<String>>,
     /// per-query stage timings ms (measure-first: worker stderr is DEVNULLed
     /// by the launcher, so timings ride home in the reply and land in logs
     /// via the Python heartbeat line). 8 stages: parse,qprep,cands,pool,
@@ -1040,9 +1065,14 @@ fn ensure_key(
     store: Option<&slim::SlimStore>,
     rows: &HashMap<String, Vec<usize>>,
     pos: &HashMap<String, usize>,
+    held: &std::collections::HashSet<String>,
     key: &str,
 ) {
     if table.contains_key(key) {
+        return;
+    }
+    // B1 held-row filter: held keys stay metadata-only (specs empty).
+    if held.contains(key) {
         return;
     }
     if let (Some(st), Some(rr)) = (store, rows.get(key)) {
@@ -1893,6 +1923,9 @@ fn sengine(params: EngineParams) {
         slim_pos = pos;
         slim_store = Some(st);
     }
+    // B1 held-row filter (M1259): built once, params are fixed for the run.
+    let held_set: std::collections::HashSet<String> =
+        params.held.iter().cloned().collect();
     // WIN-FIRST Phase 1: trained fp MLP. None = quarantined zeros (safe default).
     let fp_model: Option<FpModel> = params.fp_weights.as_ref().and_then(|p| {
         let m = load_fp_model(p);
@@ -2004,7 +2037,7 @@ fn sengine(params: EngineParams) {
             let cand_keys = m.cand_keys.unwrap_or_default();
             let mut cands: Vec<CandData> = Vec::with_capacity(cand_keys.len());
             for k in &cand_keys {
-                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
                 if let Some(e) = table.get_mut(k) {
                     ensure_prepared(e, params.qpeak, params.qloss);
                     cands.push(CandData {
@@ -2022,7 +2055,7 @@ fn sengine(params: EngineParams) {
             // spectrum distance is computed against each qc below.
             let mut pool_first: Vec<(String, CSpectra, [u64; 32])> = Vec::with_capacity(pool_keys.len());
             for k in &pool_keys {
-                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
                 if let Some(e) = table.get_mut(k) {
                     ensure_prepared(e, params.qpeak, params.qloss);
                     if let Some(s) = e.specs.as_ref().and_then(|v| v.first()) {
@@ -2312,6 +2345,7 @@ fn sengine(params: EngineParams) {
                     mass_swap: mass_swap_any,
                     prefilter_topk: None,
                     scores: dump_scores,
+                    score_keys: if params.dump_scores > 0.5 { Some(keys.clone()) } else { None },
                     timing: vec![ms(t_parse), ms(t_qprep - t_parse), ms(t_cands - t_qprep), 0.0, 0.0, 0.0, 0.0, ms(t_fuse - t_cands)],
                 })
                 .unwrap()
@@ -2352,7 +2386,7 @@ fn sengine(params: EngineParams) {
         let cand_keys = m.cand_keys.unwrap_or_default();
         let mut cands: Vec<CandData> = Vec::with_capacity(cand_keys.len());
         for k in &cand_keys {
-            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
             if let Some(e) = table.get_mut(k) {
                 ensure_prepared(e, params.qpeak, params.qloss);
                 cands.push(CandData {
@@ -2371,7 +2405,7 @@ fn sengine(params: EngineParams) {
         let pool_keys = m.pool_keys.unwrap_or_default();
         let mut pool: Vec<(String, CSpectra, f64, [u64; 32])> = Vec::with_capacity(pool_keys.len());
         for k in &pool_keys {
-            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
+            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
             if let Some(e) = table.get_mut(k) {
                 ensure_prepared(e, params.qpeak, params.qloss);
                 if let Some(s) = e.specs.as_ref().and_then(|v| v.first()) {
@@ -2638,6 +2672,7 @@ fn sengine(params: EngineParams) {
                 mass_swap,
                 prefilter_topk,
                 scores: dump_scores,
+                score_keys: if params.dump_scores > 0.5 { Some(cands.iter().map(|c| c.key.clone()).collect()) } else { None },
                 // 8 stages, all known before serialization (ser+io stay on the
                 // stderr line only). Order: parse,qprep,cands,pool,funnel,
                 // analog,chan,fuse.
@@ -3116,10 +3151,10 @@ mod engine_tests {
         // Some round-trips channel -> per-cand floats for OOF training.
         let mut ch: HashMap<String, Vec<f64>> = HashMap::new();
         ch.insert("mass".to_string(), vec![0.9, 0.1]);
-        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch) };
+        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch), score_keys: None };
         let s = serde_json::to_string(&r).unwrap();
         assert!(s.contains("\"scores\":{\"mass\":[0.9,0.1]}"), "scores must round-trip, got {}", s);
-        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None };
+        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None, score_keys: None };
         assert!(!serde_json::to_string(&r2).unwrap().contains("scores"), "scores=None must be skipped");
     }
 
