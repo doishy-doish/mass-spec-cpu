@@ -136,7 +136,7 @@ def load_table(path: str, train: bool = True) -> dict:
     key14, smiles, instrument, mid = [], [], [], []
     prec, adduct, mzs, ints = [], [], [], []
     seen = 0
-    for bi, batch in enumerate(pf.iter_batches(batch_size=250_000, columns=want)):
+    for bi, batch in enumerate(pf.iter_batches(batch_size=65_536, columns=want)):  # Knob C: 65k batches (slimbuild BATCH), 4x smaller peak batch buffer + tighter heartbeat
         n = batch.num_rows
         _names = batch.schema.names
         _idx = {nm: _names.index(nm) for nm in _names}
