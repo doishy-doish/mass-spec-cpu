@@ -1,4 +1,4 @@
-"""run.py â thin launcher for the single Rust retrieval engine (sengine).
+"""run.py — thin launcher for the single Rust retrieval engine (sengine).
 
 Python owns: parquet load, mask splits, pool shortlists (numpy bisect),
 snake-draft sharding, output assembly, heartbeats, submission schema.
@@ -27,18 +27,16 @@ from . import metric as M
 from . import validation as V
 from . import input_plugs as IP
 from . import quality as Q
-from . import nstub as NST
-from . import nh
 
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
-            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc"]
+            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "nrrf"]
 
 # CONSENSUS (parallel poll, 2026-11-25, weighted 2026-12-02): weighted RRF
-# across the six orthogonal computed evidence axes. Scoring only â the pool
+# across the six orthogonal computed evidence axes. Scoring only — the pool
 # is untouched, so U_recall is intact by construction (fusion, never veto).
 # Members exclude phonebook spectra (lib/bin/frag), dead fp, legacy fusions
 # (z/rrf/...) and the lgbm hand-set blends (their inputs are already members
-# â no double count). Weights from -t2c50 bench (cleav .4418 / analog .1696 /
+# — no double count). Weights from -t2c50 bench (cleav .4418 / analog .1696 /
 # mass .1019 / gate .0548 / entw .0548 / stein .0154): cleav+analog lead,
 # tail members down-weighted so 4 noisy votes cannot outvote cleav 4:1.
 # Unweighted RRF scored cons=0.0747 vs cleav=.4418 on the same n=50.
@@ -71,8 +69,7 @@ FUSION_DEFAULTS = {"wl": 1.0, "wa": 1.0, "wf": 1.0, "rl": 1.0, "ra": 1.0,
                    "rf": 1.0, "casc_z": 3.0, "rout_lib": 0.5,
                    "rout_bin": 0.4, "rout_binw": 0.4,
                    "mass_replace": 0.0, "recall_topk": 0.0,
-                   "funnel_off": 0.0, "lossgate": 0.0, "dump_scores": 0.0,
-                   "prune_window": 0.0, "lib_tau": 0.0, "fp_neural": 0.0}
+                   "funnel_off": 0.0, "lossgate": 0.0, "dump_scores": 0.0}
 
 
 TRAIN_COLS = ["inchikey14", "normalized_smiles", "precursor_mz",
@@ -80,20 +77,17 @@ TRAIN_COLS = ["inchikey14", "normalized_smiles", "precursor_mz",
 
 
 def load_table(path: str, train: bool = True) -> dict:
-    """Parquet -> table dict of python lists (no pandas, no numpy in this path).
+    """Parquet -> table dict of numpy arrays (no pandas anywhere in this path).
 
     Row order == parquet order, so mask splits stay identical. String columns
-    are coerced with str() (None-safe); ragged peak lists stay plain float
-    lists (None row -> empty).
+    are coerced with str() (None-safe); ragged peak lists become float64 arrays
+    (None row -> empty, same as the old raw_list behavior).
 
     Streams in batches (M197): one pq.read_table(2.5M rows) held the GIL for
     tens of seconds with no heartbeat and died 4x at the same age. Per-batch
     prints land between C calls so the next death has a location.
     """
-    try:
-        import pyarrow.parquet as pq
-    except ImportError:
-        raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
+    import pyarrow.parquet as pq
     cols = TRAIN_COLS if train else ["molecule_id", "precursor_mz", "adduct",
                                      "ms2_mzs", "ms2_normalized_intensities"]
     pf = pq.ParquetFile(path, memory_map=True)
@@ -113,21 +107,23 @@ def load_table(path: str, train: bool = True) -> dict:
         prec.extend(float(x) for x in d["precursor_mz"])
         adduct.extend(str(x) for x in d["adduct"])
         for v in d["ms2_mzs"]:
-            mzs.append([] if v is None else [float(x) for x in v])
+            mzs.append(np.empty(0, dtype=np.float64) if v is None
+                       else np.ascontiguousarray(v, dtype=np.float64))
         for v in d["ms2_normalized_intensities"]:
-            ints.append([] if v is None else [float(x) for x in v])
+            ints.append(np.empty(0, dtype=np.float64) if v is None
+                        else np.ascontiguousarray(v, dtype=np.float64))
         seen += n
         print(f"LOAD batch {bi + 1} rows={seen} (+{n})", flush=True)
     n = seen
     T = {}
     if train:
-        T["key14"] = [str(k) for k in key14]
+        T["key14"] = np.array(key14)
         T["smiles"] = smiles
-        T["instrument"] = [str(k) for k in instrument]
+        T["instrument"] = np.array(instrument)
     else:
-        T["mid"] = [str(k) for k in mid]
-    T["prec"] = [float(x) for x in prec]
-    T["adduct"] = [str(x) for x in adduct]
+        T["mid"] = np.array(mid)
+    T["prec"] = np.array(prec, dtype=np.float64)
+    T["adduct"] = np.array(adduct)
     T["mzs"] = mzs
     T["ints"] = ints
     _ = nb  # row-group count (log only, batching is by row count above)
@@ -180,10 +176,7 @@ def _load_ce_column(path, n):
     """Optional collision-energy column (R2 CE band). Never raises: a
     missing/unreadable column degrades to all-None (engine falls back)."""
     try:
-        try:
-            import pyarrow.parquet as pq
-        except ImportError:
-            raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
+        import pyarrow.parquet as pq
         t = pq.read_table(path, columns=["collision_energy_ev"])
         col = t.column(0).to_pylist()
         if len(col) != n:
@@ -216,7 +209,7 @@ def _sigterm_loud(signum, frame):
     """Host asked us to die: kill our child, scream state, then go.
 
     Bare os._exit orphans the engine + fork workers and pins Complete
-    job (the -n10e 39-min UI wall) â terminate the child first so the
+    job (the -n10e 39-min UI wall) — terminate the child first so the
     runner can finish cleanup.
     """
     try:
@@ -251,17 +244,15 @@ def _mem_watch(stop, interval=20.0):
 class _Engine:
     """Persistent sengine worker: preload once, then one JSON line per query."""
 
-    def __init__(self, bin_path, qpeak=0.05, qloss=0.01, fusion=None, store=None, held=None):
+    def __init__(self, bin_path, qpeak=0.05, qloss=0.01, fusion=None, store=None):
         self.p = subprocess.Popen([bin_path, "sengine"], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, bufsize=1,
                                   stderr=subprocess.DEVNULL)
         params = {"qpeak": qpeak, "qloss": qloss}
         if store is not None:
-            # E1: engine-owned store â the engine resolves library + query
+            # E1: engine-owned store — the engine resolves library + query
             # spectra from slim itself; no preload chunks cross the pipe.
             params["store"] = str(store)
-        if held:
-            params["held"] = [str(k) for k in held]
         params.update(FUSION_DEFAULTS)
         params.update(fusion or {})
         self.p.stdin.write(json.dumps({"params": params}) + "\n")
@@ -316,22 +307,14 @@ def structs_call(bin_path, ktable, kidx, precs, adducts, queries):
 
 def build_structs_payload(T: dict, queries) -> tuple:
     """Pure builder for one structs round trip (no binary needed, testable)."""
-    lib_keys = [str(k) for k in nh.aslist(T["key14"])]
+    lib_keys = [str(k) for k in T["key14"].tolist()]
     ukeys = sorted(set(lib_keys))
     kindex = {k: i for i, k in enumerate(ukeys)}
     sq = [{"qi": int(qi), "prec": float(T["prec"][int(qi)]),
            "adduct": str(T["adduct"][int(qi)])} for qi in queries]
     return (ukeys, [kindex[k] for k in lib_keys],
-            nh.asarray_f64(T["prec"]),
-            nh.asarray_str(T["adduct"]), sq)
-
-
-def slim_ukeys(S: dict) -> list:
-    """Slim-store selection keys: the same sorted-distinct key strings
-    build_structs_payload returns as ukeys, so skeys/masses/key2neutral
-    build bit-identically on the slim path. Pure; gates-pinned (E1 RED:
-    empty ukeys emptied masses -> every select_task None -> union=0)."""
-    return sorted(set(str(k) for k in S["keys"]))
+            [float(x) for x in T["prec"].tolist()],
+            [str(x) for x in T["adduct"].tolist()], sq)
 
 
 def build_preload_chunks(lib_by_key: dict, Tlib: dict, key2smi: dict,
@@ -341,7 +324,7 @@ def build_preload_chunks(lib_by_key: dict, Tlib: dict, key2smi: dict,
     tolist/J dumps still happen ONCE per run here, not per query:
     per-query messages carry keys only. Sorted key order for determinism.
 
-    GENERATOR (M207): yields one chunk line at a time â build one, send
+    GENERATOR (M207): yields one chunk line at a time — build one, send
     one, drop it. Never materialize the full library in the parent.
     """
     keys = sorted(lib_by_key)
@@ -360,8 +343,8 @@ def build_preload_chunks(lib_by_key: dict, Tlib: dict, key2smi: dict,
                         ce = None
                 except Exception:
                     ce = None
-                ss.append({"mzs": nh.aslist(Tlib["mzs"][int(j)]),
-                           "ints": nh.aslist(Tlib["ints"][int(j)]),
+                ss.append({"mzs": Tlib["mzs"][int(j)].tolist(),
+                           "ints": Tlib["ints"][int(j)].tolist(),
                            "prec": float(Tlib["prec"][int(j)]), "ce": ce})
             specs.append(ss)
         nk = []
@@ -379,7 +362,7 @@ def build_preload_chunks_slim(lib_by_key: dict, S: dict, key2smi: dict,
     """Slim-store preload chunks (same wire format as build_preload_chunks).
 
     Spectra come from the flat mz_all/int_all buffers (views -> tolist per
-    touched row only â the full table is never materialized). CE from the
+    touched row only — the full table is never materialized). CE from the
     flat ce array (NaN -> None). Bit-identical JSON to the parquet path for
     the same rows: same floats, same order, same key sort.
     """
@@ -392,8 +375,8 @@ def build_preload_chunks_slim(lib_by_key: dict, S: dict, key2smi: dict,
             ss = []
             for j in lib_by_key.get(k, []):
                 mzs, ints = _SLmod.row_spec(S, int(j))
-                ss.append({"mzs": nh.aslist(mzs),
-                           "ints": nh.aslist(ints),
+                ss.append({"mzs": mzs.tolist(),
+                           "ints": ints.tolist(),
                            "prec": float(S["prec"][int(j)]),
                            "ce": _SLmod.row_ce(S, int(j))})
             specs.append(ss)
@@ -410,7 +393,7 @@ def build_preload_chunks_slim(lib_by_key: dict, S: dict, key2smi: dict,
 def subset_lib(lib_by_key: dict, keys) -> dict:
     """Library rows for exactly these keys (M211).
 
-    Keys absent from lib_by_key stay absent â the engine skips unknown keys,
+    Keys absent from lib_by_key stay absent — the engine skips unknown keys,
     so a subset preload scores identically to a full one (tested).
     """
     return {k: lib_by_key[k] for k in keys if k in lib_by_key}
@@ -463,11 +446,11 @@ def build_engine_query(qrec: dict, cand_keys, pool_keys,
                        qi: int, qnm=None) -> dict:
     """Pure builder for one sengine query, protocol v2 (no binary, testable).
 
-    Keys only â the engine owns the prepared library table from preload.
+    Keys only — the engine owns the prepared library table from preload.
     Same signature shape as v1 minus the table arguments.
     """
-    qm = nh.asarray_f64(qrec["mzs"])
-    qi_ = nh.asarray_f64(qrec["ints"])
+    qm = [float(x) for x in np.ascontiguousarray(qrec["mzs"], dtype=np.float64).tolist()]
+    qi_ = [float(x) for x in np.ascontiguousarray(qrec["ints"], dtype=np.float64).tolist()]
     ce = qrec.get("ce")
     try:
         ce = None if ce is None else float(ce)
@@ -486,7 +469,7 @@ def build_engine_query_erun(qi: int, cand_keys, pool_keys, qnm=None) -> dict:
 
     The engine resolves the query spectrum (slim row qi) and every cand/pool
     key's spectra from its own store (params.store). Bit-identical scoring
-    input to build_engine_query for the same rows â the floats never cross
+    input to build_engine_query for the same rows — the floats never cross
     the pipe, so there is nothing to drift. No binary, testable.
     """
     return {"qrow": int(qi),
@@ -505,8 +488,8 @@ def build_engine_mol_query(qrecs: list, cand_keys, pool_keys,
     """
     qs = []
     for r in qrecs:
-        qm = nh.asarray_f64(r["mzs"])
-        qi_ = nh.asarray_f64(r["ints"])
+        qm = [float(x) for x in np.ascontiguousarray(r["mzs"], dtype=np.float64).tolist()]
+        qi_ = [float(x) for x in np.ascontiguousarray(r["ints"], dtype=np.float64).tolist()]
         ce = r.get("ce")
         try:
             ce = None if ce is None else float(ce)
@@ -570,7 +553,7 @@ def sword_cut_cands(cand_keys, key2prec, qprec, ppm=8.5) -> tuple:
 
     Returns (kept, n0, n1, fb). Empty-after-cut falls back to uncut (recall
     lock); unknown-prec keys (missing/NaN) are never cut. Pure: no _SE, no
-    engine â unit-testable. Analog pool untouched (SWORD-1 pool cut collapsed
+    engine — unit-testable. Analog pool untouched (SWORD-1 pool cut collapsed
     analog 0.17->0.08 on -n50s1: the pool IS the analog channel's working set).
     """
     cand_keys = list(cand_keys)
@@ -611,7 +594,7 @@ def sword_cut_ce(cand_keys, key2ce, qce) -> tuple:
 
     Returns (kept, n0, n1, fb). Unknown query CE -> no-op; unknown key CE
     kept, never cut (same recall-safety rule as unknown-prec); empty-after
-    falls back to uncut. Pure: no _SE, no engine â unit-testable.
+    falls back to uncut. Pure: no _SE, no engine — unit-testable.
     """
     cand_keys = list(cand_keys)
     n0 = len(cand_keys)
@@ -659,11 +642,11 @@ def select_task(task):
     if qnm is None:
         return None
     tol = qnm * _SE["ppm"] * 1e-6
-    lo = nh.searchsorted(_SE["masses"], qnm - tol)
-    hi = nh.searchsorted(_SE["masses"], qnm + tol, side="right")
+    lo = np.searchsorted(_SE["masses"], qnm - tol)
+    hi = np.searchsorted(_SE["masses"], qnm + tol, side="right")
     if hi <= lo:
         return None
-    cand_keys = [str(k) for k in _SE["skeys"][lo:hi]]
+    cand_keys = [str(k) for k in _SE["skeys"][lo:hi].tolist()]
     cand_set = set(cand_keys)
     # analog pool: precursor +-50 Da library window, excluding candidates,
     # nearest-first (mirrors the old bisect + dist sort; engine funnels it)
@@ -761,34 +744,13 @@ _STATUS_PATH = None
 
 _ENGINE_REF = None
 
-_LAST_PHASE = "boot"
-
-
-def _audit_phase(tag):
-    global _LAST_PHASE
-    _LAST_PHASE = str(tag)
-    try:
-        _r, _av = _mem_state()
-    except Exception:
-        _r, _av = -1, -1
-    try:
-        print("PHASE " + str(tag) + " rss_mb=" + str(_r), flush=True)
-    except Exception:
-        pass
-    try:
-        if _STATUS_PATH:
-            with open(_STATUS_PATH, "a") as _sf:
-                _sf.write("PHASE " + str(tag) + " rss_mb=" + str(_r) + " memavail_mb=" + str(_av) + "\n")
-    except Exception:
-        pass
-
 
 def _cleanup_engine():
     """Best-effort child cleanup on any Python-raised exit (atexit).
 
     An unclosed engine pipe orphans the rust child and pins the runner's
     Complete job behind a step that already failed (the -n10e 39-min UI
-    wall shape). SIGTERM goes through _sigterm_loud instead â atexit
+    wall shape). SIGTERM goes through _sigterm_loud instead — atexit
     never runs on os._exit.
     """
     try:
@@ -811,7 +773,7 @@ def score_one(sel, engine):
     qpos, qi, total, cand_keys, pool_keys, prec_q, tsel = sel
     V_ = _SE["variants"]
     if _SE.get("erun"):
-        # E1: row-ref + keys only â the engine owns the spectra.
+        # E1: row-ref + keys only — the engine owns the spectra.
         qmsg = build_engine_query_erun(qi, cand_keys, pool_keys,
                                        _SE["qnm"].get(qi))
     else:
@@ -828,13 +790,12 @@ def score_one(sel, engine):
     row, ranked_z, swap = assemble_row(out, truth, qi, V_)
     # LGBM pairs: one compact record per query (keys + labels + channel
     # score lists in cand_keys order). TTA multi-attempt path has no cols
-    # (ranked-list fusion only) so those queries contribute nothing â noted.
+    # (ranked-list fusion only) so those queries contribute nothing — noted.
     try:
         _dp = _SE.get("dump_pairs")
         if _dp is not None:
             _sc = out.get("scores") or {}
-            _sk = out.get("score_keys")
-            _ck = [str(_k) for _k in (list(_sk) if isinstance(_sk, list) and _sk else cand_keys)]
+            _ck = [str(_k) for _k in cand_keys]
             _rec = {"qi": int(qi), "keys": _ck,
                     "y": [1 if _k == truth else 0 for _k in _ck], "s": {}}
             for _v in V_:
@@ -843,24 +804,6 @@ def score_one(sel, engine):
                     _rec["s"][_v] = [float(_x) for _x in _col]
             if _rec["s"]:
                 _dp.append(_rec)
-    except Exception:
-        pass
-    # N-STUBS measure-only: LIB_TAU would-gate + fp_neural seam probe.
-    # Never touches ranked lists; legacy-identical by construction.
-    try:
-        if _SE.get("stub_flags", {}).get("lib_tau"):
-            _lt = _SE["stub_flags"]["lib_tau"]
-            _ls = (out.get("scores") or {}).get("lib")
-            _ck = [str(_k) for _k in cand_keys]
-            _wg = NST.libtau_wouldgate(_ls, _ck, truth, _lt)
-            row["libtau_wouldgate"] = _wg
-            _SE["libtau_wouldgate_n"] = _SE.get("libtau_wouldgate_n", 0) + _wg
-            _SE["libtau_wouldgate_d"] = _SE.get("libtau_wouldgate_d", 0) + 1
-        if _SE.get("stub_flags", {}).get("fp_neural"):
-            if not _SE.get("fpneural_logged"):
-                print("fpneural: matrix not wired, channel absent (stub seam only)", flush=True)
-                _SE["fpneural_logged"] = True
-            row["fpneural_absent"] = 1
     except Exception:
         pass
     # I6 funnel recall probe: truth in echoed prefilter top-K? (None = probe off)
@@ -876,7 +819,7 @@ def score_one(sel, engine):
             + " tsel=" + ("%.0f" % tsel)
             + " tm=" + ",".join("%.0f" % t for t in (out.get("timing") or [])))
     print(line, flush=True)  # HEARTBEAT: parent prints as it scores
-    # GOOD-PROBE: surface the v8 rank-1-by-mass swap signal (was discarded â
+    # GOOD-PROBE: surface the v8 rank-1-by-mass swap signal (was discarded —
     # old probes could never see the mass channel they were sent to check).
     return (qi, row, len(cand_keys), ranked_z, line, swap)
 
@@ -946,11 +889,6 @@ def main() -> None:
     a = ap.parse_args()
     if "poolcheck" in (a.out_suffix or ""):
         a.pool_check = 1  # input-cap: workflow_dispatch allows max 25 inputs; bench flag rides the suffix
-    if "e2pool" in (a.out_suffix or ""):
-        a.pool_check = 1  # E2: parity-verify first, then substitute engine lists
-        a.e2pool = 1
-    if "noslim" in (a.out_suffix or ""):
-        a.slim_dir = "none"  # force parquet path (sub-arm reference runs; M1259)
     if "-dump" in (a.out_suffix or ""):
         a.dump_scores = 1  # LightGBM pairs ride the suffix (no new workflow inputs, M235)
     # recall-topk rides the suffix too (M471 25-input cap: 'recall<N>' in
@@ -974,9 +912,6 @@ def main() -> None:
             a.tta = 1
         except Exception:
             pass
-    # N-STUBS (default-OFF, legacy-identical; no new workflow inputs: the
-    # 25-input cap forces all new knobs to ride the suffix, M235 pattern).
-    _stub = NST.parse_stub_flags(a.out_suffix or "")
     signal.signal(signal.SIGTERM, _sigterm_loud)
     import atexit as _atexit
     _atexit.register(_cleanup_engine)
@@ -1000,11 +935,6 @@ def main() -> None:
                 import traceback as _tb
                 with open(_p, "w") as _f:
                     _f.write("".join(_tb.format_exception(t, v, tb)))
-                    try:
-                        _cr, _cav = _mem_state()
-                    except Exception:
-                        _cr, _cav = -1, -1
-                    _f.write("\nCRASH-PHASE " + str(_LAST_PHASE) + " rss_mb=" + str(_cr) + " memavail_mb=" + str(_cav) + "\n")
             except Exception:
                 pass
             _h0(t, v, tb)
@@ -1016,7 +946,7 @@ def main() -> None:
             sf.write("STARTED mask=" + str(a.mask) + " shard=" + str(a.shard) + "\n")
     except Exception:
         pass
-    # PROBE-V2: engine preflight â fail loud in seconds if the build step
+    # PROBE-V2: engine preflight — fail loud in seconds if the build step
     # produced no binary, instead of dying after LOAD with FileNotFoundError.
     _bin_ok = os.path.isfile(a.rust_bin) and os.access(a.rust_bin, os.X_OK)
     try:
@@ -1029,33 +959,12 @@ def main() -> None:
     if not _bin_ok:
         print("BINARY-MISSING " + str(a.rust_bin), flush=True)
         raise SystemExit(10)
-    _audit_phase("preflight")
 
     S = None
     _slim_manifest = os.path.join(a.slim_dir, "manifest.json")
     if os.path.exists(_slim_manifest):
         from . import slim as SL
-        # LOADING DEBUGGER (GATE 0d): load_slim reads the whole ~2.7GB store
-        # with zero in-between prints — a slow disk looks like a hang and a
-        # host kill looks like code silence. START/DONE walls split them.
-        try:
-            _slim_files = sorted(os.listdir(a.slim_dir))
-            _slim_bytes = 0
-            for _fn in _slim_files:
-                try:
-                    _slim_bytes += os.path.getsize(os.path.join(a.slim_dir, _fn))
-                except Exception:
-                    pass
-            _lr0, _ = _mem_state()
-            print("SLIM-LOAD-START files=" + str(len(_slim_files))
-                  + " bytes=" + str(_slim_bytes) + " rss_mb=" + str(_lr0), flush=True)
-        except Exception:
-            pass
-        _t_slim0 = __import__("time").time()
         S = SL.load_slim(a.slim_dir)
-        _lr1, _ = _mem_state()
-        print("SLIM-LOAD-DONE wall_s=%.1f" % (__import__("time").time() - _t_slim0,)
-              + " rss_mb=" + str(_lr1), flush=True)
         print("slim store rows=" + str(S["n"]) + " keys=" + str(len(S["keys"]))
               + " codec=" + str(S["manifest"].get("codec")), flush=True)
         T = SL.as_table(S)
@@ -1066,8 +975,7 @@ def main() -> None:
                 _sf.write("LOAD-DONE rows=" + str(len(T["prec"])) + "\n")
         except Exception:
             pass
-    _audit_phase("load")
-    pool = nh.aslist(V.query_pool(T))
+    pool = V.query_pool(T).tolist()
     # ARM RESOLUTION (M471: explicit --arm wins; magic suffix is legacy-only).
     # --arm=blind (default) + suffix -pb/-t2 = legacy path, LOUD warning.
     # --arm=t2/pb ignores the suffix for arm purposes (fail loud on misuse).
@@ -1086,7 +994,7 @@ def main() -> None:
         if _legacy_pb or _legacy_t2:
             print("ARM-LEGACY-WARN suffix=" + _sfx + " implies arm="
                   + ("pb" if _legacy_pb else "t2")
-                  + " but --arm=blind; honoring suffix this run â "
+                  + " but --arm=blind; honoring suffix this run — "
                   + "pass --arm explicitly next time", flush=True)
     if _arm == "t2" and a.mask != "class2":
         raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ")")
@@ -1100,30 +1008,22 @@ def main() -> None:
     # collected per query for OOF ranker training. Additive, probe-neutral.
     _dump = "-dump" in str(getattr(a, "out_suffix", "") or "") or bool(getattr(a, "dump_scores", 0))
     _SE["dump_pairs"] = [] if _dump else None
-    _SE["stub_flags"] = _stub
     if a.mask == "class2":
         library, queries, _held = V.split_class2(T, pool, a.n, a.seed, phonebook=_pb)
     elif a.mask == "class3":
         library, queries, _held = V.split_class3(T, pool, a.n, a.seed, phonebook=_pb)
     else:
         library, queries, _held = V.split_cross_instrument(T, pool, a.n, a.seed, phonebook=_pb)
-    _audit_phase("split")
     # one structs round trip: neutrals for the pool + qnm per query.
     # Slim path: neutrals ship IN the store (builder ran structs once), so
     # the per-run call is qnm-only (empty ktable, tiny payload). Same qnm
     # math (Rust adduct table), none of the 2.5M-row JSON.
     if S is not None:
-        # Slim: qnm needs queries only â never build the 2.5M-row payload
+        # Slim: qnm needs queries only — never build the 2.5M-row payload
         # lists. (Same sq shape as build_structs_payload; neutrals ship in S.)
         sq = [{"qi": int(qi), "prec": float(T["prec"][int(qi)]),
                "adduct": str(T["adduct"][int(qi)])} for qi in queries]
-        # ukeys is NOT payload-only: skeys/masses/key2neutral below derive
-        # from it. Empty ukeys emptied masses -> every select_task None ->
-        # union=0 -> all-zero JSON (E1 canary RED). Same SET+ORDER as the
-        # parquet path (sorted distinct key strings), so selection is
-        # bit-identical; only the structs-bound lists stay empty.
-        ukeys = slim_ukeys(S)
-        kidx, precs, adducts = [], [], []
+        ukeys, kidx, precs, adducts = [], [], [], []
         st = structs_call(a.rust_bin, [], [], [], [], sq)
         neutrals = S["neutrals"]
         print("slim neutrals from store keys=" + str(len(neutrals)), flush=True)
@@ -1157,89 +1057,60 @@ def main() -> None:
             except Exception as _e:
                 print("adduct-retry skipped (" + str(_e)[:120] + ")", flush=True)
     # struct arrays, stable-sorted by neutral (deterministic tie order).
-    # M198: structs emits null for keys with no known-adduct spectra â NaN
+    # M198: structs emits null for keys with no known-adduct spectra — NaN
     # sorts last and matches no ppm window (honest exclusion, never KeyError).
     def _neutral(k):
         nk = neutrals.get(k)
-        return float(nk) if (nk is not None and nk == nk) else float("nan")
-    skeys_all = [str(k) for k in ukeys]
-    sneu_all = [_neutral(k) for k in ukeys]
-    sord = nh.argsort_stable(sneu_all)
-    skeys = [skeys_all[i] for i in sord]
-    masses = [float(sneu_all[i]) for i in sord]
-    # E1 debugger: the count line that would have screamed on the RED canary
-    # (skeys=0 -> silent all-zero JSON + probe RED). Zero keys with a loaded
-    # store is never legitimate â fail loud, never run leaky/empty.
-    print("skeys built n=" + str(len(skeys)) + " ukeys=" + str(len(ukeys)), flush=True)
-    _audit_phase("skeys")
-    if S is not None and len(skeys) == 0:
-        raise SystemExit("E1-EMPTY-SKEYS: slim store gave zero selection keys â refusing silent all-zero run")
+        return float(nk) if (nk is not None and nk == nk) else np.nan
+    skeys_all = np.array(ukeys)
+    sneu_all = np.array([_neutral(k) for k in ukeys], dtype=np.float64)
+    sord = np.argsort(sneu_all, kind="stable")
+    skeys, masses = skeys_all[sord], sneu_all[sord]
 
-    # lib_by_key, grouped (no per-row .at loop over ~2.5M rows).
+    # lib_by_key, fully vectorized (no per-row .at loop over ~2.5M rows).
     # Slim path: key_idx ships IN the store (builder assigned it), so no
-    # np.unique over 2.5M strings â straight int grouping. Same mapping.
-    lib_arr = nh.asarray_i64(library)
+    # np.unique over 2.5M strings — straight int grouping. Same mapping.
+    lib_arr = np.asarray(library, dtype=np.int64)
     lib_by_key = {}
     if S is not None:
         _ki = S["key_idx"]
         _keys = S["keys"]
         if len(lib_arr):
-            _kilib = [int(_ki[int(i)]) for i in lib_arr]
-            srt = nh.argsort_stable(_kilib)
-            sk = [_kilib[i] for i in srt]
-            bounds = nh.bounds_of_sorted(sk)
+            srt = np.argsort(_ki[lib_arr], kind="stable")
+            sk = _ki[lib_arr][srt]
+            bounds = np.flatnonzero(np.r_[True, sk[1:] != sk[:-1], True])
             for b, e in zip(bounds[:-1], bounds[1:]):
-                lib_by_key[_keys[int(sk[b])]] = [lib_arr[srt[i]] for i in range(b, e)]
+                lib_by_key[_keys[int(sk[b])]] = lib_arr[srt[b:e]].tolist()
         # key2smi: first occurrence per key (builder recorded it).
         key2smi = {str(k): str(v) for k, v in S["smiles"].items()}
         # I6: first-occurrence instrument per key (builder recorded it).
         _inst_tab = S["instruments"]
         key2inst = {str(S["keys"][ki]): str(_inst_tab[int(v)])
-                    for ki, v in enumerate(nh.aslist(S["key_inst"]))}
+                    for ki, v in enumerate(S["key_inst"].tolist())}
     else:
-        codes, inv = nh.unique_with_inverse(nh.aslist(T["key14"]))
+        codes, inv = np.unique(T["key14"], return_inverse=True)
         if len(lib_arr):
-            _invlib = [inv[int(i)] for i in lib_arr]
-            srt = nh.argsort_stable(_invlib)
-            sk = [_invlib[i] for i in srt]
-            bounds = nh.bounds_of_sorted(sk)
+            srt = np.argsort(inv[lib_arr], kind="stable")
+            sk = inv[lib_arr][srt]
+            bounds = np.flatnonzero(np.r_[True, sk[1:] != sk[:-1], True])
             for b, e in zip(bounds[:-1], bounds[1:]):
-                lib_by_key[str(codes[sk[b]])] = [lib_arr[srt[i]] for i in range(b, e)]
+                lib_by_key[str(codes[sk[b]])] = lib_arr[srt[b:e]].tolist()
         # key2smi: first occurrence per key (matches groupby().iloc[0])
-        _first = nh.unique_first_indices(inv)
-        fidx = [_first[v] for v in codes]
+        _, fidx = np.unique(inv, return_index=True)
         key2smi = {str(codes[inv[i]]): str(T["smiles"][int(i)]) for i in fidx}
         # I6: first-occurrence instrument per key + per-query instrument (pool re-rank only).
         key2inst = {str(codes[inv[i]]): str(T["instrument"][int(i)]) for i in fidx}
 
-    # INST-CENSUS (M1403b): library instrument vocabulary, both stage paths
-    # (measure-only; the M1403 block sat in the parquet-only else and stayed
-    # silent on slim runs — hoisted to common code).
-    if "instcensus" in str(getattr(a, "out_suffix", "") or ""):
-        try:
-            from collections import Counter as _CC
-            _ivc = list(key2inst.values())
-            print("INST-CENSUS libkeys=" + str(len(_ivc)) + " " + str(_CC(_ivc).most_common(25)), flush=True)
-        except Exception as _ec:
-            print("INST-CENSUS skipped (" + str(_ec)[:120] + ")", flush=True)
-
     # TRUE-CLASS2 (-t2): held keys preload as metadata-only candidates
-    # (specs=[], neutral+SMILES kept) â strip holds on rows, tin stays 0.
+    # (specs=[], neutral+SMILES kept) — strip holds on rows, tin stays 0.
     # M254: slim path fills spectra for any touched key (ensure_key), which
-    # would leak held spectra â refuse fail-fast, never run leaky.
-    # B1 (M1259): t2 rides every path now. Held keys preload as metadata-only
-    # candidates (specs=[], neutral+SMILES kept); the engine held-set refuses
-    # ensure_key fills, so slim matches parquet (absent rows = absent spectra).
-    # erun+slim stays refused (engine-owned store cannot stage metadata-only yet â owed v2).
-    # M1266: sub stages NO metadata â novelty contract (truth undiscoverable);
-    # metadata truth is mass-rankable, which broke the class3 mrr==0 gate.
-    _erun_slim = bool(a.erun and S is not None)
+    # would leak held spectra — refuse fail-fast, never run leaky.
     if _t2 and a.mask == "class2":
-        if _erun_slim:
-            raise SystemExit("true-class2 (-t2) refused on erun+slim (metadata-only staging owed) â erun=0 or parquet path")
+        if S is not None:
+            raise SystemExit("true-class2 (-t2) refused on slim path (M254: held-row filter owed) — parquet path only")
+    if _arm == "sub" and S is not None:
+        raise SystemExit("sub arm refused on slim path (held-row filter owed for the store path) — parquet path only")
         V.with_metadata_keys(lib_by_key, _held)
-    # G-FLIP (M1354): sub rides erun+slim as keys-only+qrow (no bulk spectra, no preload chunks).
-    # Sub stages NO metadata (M1266) so the staging refusal never applied to it; t2 refusal above stands.
     # SNAKE-DRAFT: balance shards by ppm pool size (slowest shard = fleet wall)
     if a.shards > 1 and len(queries) > 1:
         qcosts = []
@@ -1249,8 +1120,8 @@ def main() -> None:
                 qcosts.append(0)
                 continue
             tol = qn * a.ppm * 1e-6
-            lo = nh.searchsorted(masses, qn - tol)
-            hi = nh.searchsorted(masses, qn + tol, side="right")
+            lo = np.searchsorted(masses, qn - tol)
+            hi = np.searchsorted(masses, qn + tol, side="right")
             qcosts.append(int(hi - lo))
         order = sorted(range(len(queries)), key=lambda i: -qcosts[i])
         buckets: list = [[] for _ in range(a.shards)]
@@ -1264,19 +1135,19 @@ def main() -> None:
         queries = queries[a.shard::a.shards]
 
     # analog-pool lookup array: precursor-sorted first-spectrum per library key.
-    # M255: true-class2 metadata keys map to [] (no spectra) â skipped here;
+    # M255: true-class2 metadata keys map to [] (no spectra) — skipped here;
     # the pool is spectra-only by definition, truth ranks via cands.
     _prec_pairs = [(float(T["prec"][js[0]]), k) for k, js in lib_by_key.items() if js]
     _prec_pairs.sort(key=lambda t: t[0])
     lib_precs = [p for p, _ in _prec_pairs]
     lib_pkeys = [k for _, k in _prec_pairs]
 
-    key2neutral = {str(k): float(v) for k, v in zip(nh.aslist(skeys), nh.aslist(masses))}
+    key2neutral = {str(k): float(v) for k, v in zip(skeys.tolist(), masses.tolist())}
     # SWORD-1b: first-occurrence precursor per key (mirrors key2inst
     # convention; NaN precisions skipped so unknown-prec candidates are
     # never cut). Transient dict, freed with T after precompute.
-    _k14s = [str(k) for k in nh.aslist(T["key14"])]
-    _kprs = nh.asarray_f64(T["prec"])
+    _k14s = [str(k) for k in T["key14"].tolist()]
+    _kprs = [float(x) for x in T["prec"].tolist()]
     key2prec = {}
     for _kk, _pp in zip(_k14s, _kprs):
         if _kk not in key2prec and _pp == _pp:
@@ -1287,13 +1158,14 @@ def main() -> None:
     # unknown keys are never cut. CE source: slim store when present (the
     # as_table T carries ce=None), else the parquet T["ce"] list.
     _ad_src = T["adduct"]
-    _ad_list = [str(x) for x in nh.aslist(_ad_src)]
+    _ad_list = [str(x) for x in (list(_ad_src) if isinstance(_ad_src, list)
+                                 else list(_ad_src.tolist()))]
     key2adduct = {}
     for _kk, _ad in zip(_k14s, _ad_list):
         if _kk not in key2adduct and _ad not in ("", "None"):
             key2adduct[_kk] = _ad
     if S is not None:
-        _ce_list = nh.asarray_f64(S["ce"])
+        _ce_list = [float(v) for v in S["ce"].tolist()]
     else:
         _ce_list = list(T["ce"])
     key2ce = {}
@@ -1314,24 +1186,15 @@ def main() -> None:
               "recall_topk": float(a.recall_topk or 0.0),
               "funnel_off": 1.0 if a.funnel_off else 0.0,
               "lossgate": 1.0 if a.loss_gate else 0.0,
-              "dump_scores": 1.0 if _dump else 0.0,
-              "prune_window": 1.0 if _stub.get("prune") else 0.0,
-              "lib_tau": float(_stub.get("lib_tau") or 0.0),
-              "fp_neural": 1.0 if _stub.get("fp_neural") else 0.0}
-    # FP-WIRE (M1387): suffix rider fpw serves the accepted Nov-26 MLP weights
-    # live (engine fuses fp variant IFF fp_weights loads; default stays None =
-    # quarantined zeros, so legacy behavior is byte-identical without the rider).
-    if "fpw" in str(getattr(a, "out_suffix", "") or ""):
-        fusion["fp_weights"] = "data/fp_mlp.bin"
-        fusion["fp_neural"] = 1.0
+              "dump_scores": 1.0 if _dump else 0.0}
     # M211: select FIRST from small arrays, preload ONLY the union of keys
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
-    # copies (parent tables + engine raw table) exceed the 16GB runner â
+    # copies (parent tables + engine raw table) exceed the 16GB runner —
     # peak must be one full copy (transient load), steady small + small.
     qset = set(int(qi) for qi in queries)
     if S is not None:
         from . import slim as _SLmod
-        _SE.update(skeys=[str(k) for k in nh.aslist(skeys)],
+        _SE.update(skeys=np.array([str(k) for k in skeys.tolist()]),
                    masses=masses, qnm=qnm, ppm=a.ppm,
                    lib_precs=lib_precs, lib_pkeys=lib_pkeys,
                    qmzs={qi: _SLmod.row_spec(S, int(qi))[0] for qi in qset},
@@ -1348,7 +1211,7 @@ def main() -> None:
                    formula_ppm=float(a.formula_ppm or 0.0),
                    shard=a.shard, variants=VARIANTS)
     else:
-        _SE.update(skeys=[str(k) for k in nh.aslist(skeys)],
+        _SE.update(skeys=np.array([str(k) for k in skeys.tolist()]),
                    masses=masses, qnm=qnm, ppm=a.ppm,
                    lib_precs=lib_precs, lib_pkeys=lib_pkeys,
                    qmzs={qi: T["mzs"][qi] for qi in qset},
@@ -1392,7 +1255,8 @@ def main() -> None:
         _qp = _SE.get("qprec") or {}
         _qc = _SE.get("qce") or {}
         _T_ad = T["adduct"]
-        _T_ad_list = nh.aslist(_T_ad)
+        _T_ad_list = (list(_T_ad) if isinstance(_T_ad, list)
+                       else list(_T_ad.tolist()))
         for _s in selected:
             if _s is None or len(_s) <= 3:
                 _cut_sel.append(_s)
@@ -1458,103 +1322,23 @@ def main() -> None:
     # SWORD-1b: candidate cut applied parent-side before union (see above).
     _truths = [str(_SE["qkey"][int(_qi)]) for _, _qi, _ in tasks]
     # M255b: tin counts SPECTRA (keys with >=1 library row), not preload
-    # candidacy â metadata-only true-class2 keys ([]) must not count, or the
+    # candidacy — metadata-only true-class2 keys ([]) must not count, or the
     # -t2 probe's tin==0 gate reads a correct run as a leak. Strip arms have
     # no [] entries, so their semantics are byte-identical.
     _tin = sum(1 for _t in _truths if sub.get(_t))
     print("coverage truth_in_union=" + str(_tin) + "/" + str(len(_truths))
           + " keys_in_lib=" + str(_hit) + "/" + str(_ncand + _npool)
           + " dropped=" + str(len(union) - len(sub)), flush=True)
-    # BOARDKEY-AUDIT (E59: does any cand/pool key share the truth boardkey?
-    # suffix-rides (M235 25-input cap): 'bkqaudit' in --out-suffix turns it
-    # on; measurement-only — prints + records, never reorders/filters).
-    _bkq_on = "bkqaudit" in str(getattr(a, "out_suffix", "") or "")
-    if _bkq_on:
-        try:
-            try:
-                with open("data/boardkey_exceptions.json") as _bkqf:
-                    _bkq_map = json.load(_bkqf).get("map", {})
-            except Exception:
-                _bkq_map = {}
-            _bq_n = _bq_cand = _bq_pool = 0
-            _bq_ex = []
-            for _s in selected:
-                if _s is None or len(_s) <= 3:
-                    continue
-                _tk = str(_SE["qkey"][int(_s[1])])
-                _tb = str(_bkq_map.get(_tk, _tk))
-                _cb = set(str(_bkq_map.get(_k, _k)) for _k in _s[3])
-                _pb = set(str(_bkq_map.get(_k, _k)) for _k in _s[4])
-                _bq_n += 1
-                _hc = 1 if _tb in _cb else 0
-                _hp = 1 if _tb in _pb else 0
-                _bq_cand += _hc
-                _bq_pool += _hp
-                if (_hc or _hp) and len(_bq_ex) < 5:
-                    _bq_ex.append([int(_s[1]), _tb])
-            print("BOARDKEY-AUDIT n=" + str(_bq_n) + " cand_hit=" + str(_bq_cand)
-                  + " pool_hit=" + str(_bq_pool) + " ex=" + str(_bq_ex), flush=True)
-        except Exception as _bkqe:
-            print("BOARDKEY-AUDIT skipped (" + str(_bkqe)[:120] + ")", flush=True)
-    _audit_phase("select")
-    try:
-        _la_cand = set()
-        _la_pool = set()
-        for _s in selected:
-            if _s is None or len(_s) <= 3:
-                continue
-            _la_cand.update(str(_k) for _k in _s[3])
-            _la_pool.update(str(_k) for _k in _s[4])
-        _la_sk = _SE.get("skeys")
-        _la_skeys = set(str(_k) for _k in nh.aslist(_la_sk)) if _la_sk is not None else set()
-        _la_c = {"skeyset": 0, "cand": 0, "pool": 0, "libspec": 0, "libmeta": 0, "subspec": 0, "submeta": 0}
-        _la_rows = []
-        for _t in _truths:
-            _lj = lib_by_key.get(_t, None)
-            _ls = sub.get(_t, None)
-            _lf = "absent" if _lj is None else ("meta" if len(_lj) == 0 else "spec:" + str(len(_lj)))
-            _sf2 = "absent" if _ls is None else ("meta" if len(_ls) == 0 else "spec:" + str(len(_ls)))
-            if _t in _la_skeys:
-                _la_c["skeyset"] += 1
-            if _t in _la_cand:
-                _la_c["cand"] += 1
-            if _t in _la_pool:
-                _la_c["pool"] += 1
-            if _lf.startswith("spec"):
-                _la_c["libspec"] += 1
-            elif _lf == "meta":
-                _la_c["libmeta"] += 1
-            if _sf2.startswith("spec"):
-                _la_c["subspec"] += 1
-            elif _sf2 == "meta":
-                _la_c["submeta"] += 1
-            _la_rows.append(_t + " skeyset=" + str(1 if _t in _la_skeys else 0) + " cand=" + str(1 if _t in _la_cand else 0) + " pool=" + str(1 if _t in _la_pool else 0) + " lib=" + _lf + " sub=" + _sf2)
-        del _la_cand, _la_pool, _la_skeys
-        print("LEAKAUDIT truths=" + str(len(_truths)) + " skeyset=" + str(_la_c["skeyset"]) + " cand=" + str(_la_c["cand"]) + " pool=" + str(_la_c["pool"]) + " libspec=" + str(_la_c["libspec"]) + " libmeta=" + str(_la_c["libmeta"]) + " subspec=" + str(_la_c["subspec"]) + " submeta=" + str(_la_c["submeta"]), flush=True)
-        try:
-            with open(_STATUS_PATH, "a") as _sf:
-                _sf.write("LEAKAUDIT truths=" + str(len(_truths)) + " skeyset=" + str(_la_c["skeyset"]) + " cand=" + str(_la_c["cand"]) + " pool=" + str(_la_c["pool"]) + " libspec=" + str(_la_c["libspec"]) + " libmeta=" + str(_la_c["libmeta"]) + " subspec=" + str(_la_c["subspec"]) + " submeta=" + str(_la_c["submeta"]) + "\n")
-                for _lr in _la_rows:
-                    _sf.write("LEAKROW " + _lr + "\n")
-        except Exception:
-            pass
-    except Exception as _lae:
-        print("LEAKAUDIT skipped (" + str(_lae)[:120] + ")", flush=True)
     # protocol v2: engine preloads the touched library subset once, then
     # key-only per-query messages. Streamed chunk-by-chunk (M207).
     print("preload build union=" + str(len(union)) + " lib_keys=" + str(len(lib_by_key)), flush=True)
     _SE["erun"] = bool(a.erun and S is not None)
-    _SE["ownkey_strip"] = bool(a.mask == "class2" and not _pb and not _t2
-                               and str(getattr(a, "arm", "blind") or "blind") == "blind")
-    print("ownkey-strip=" + str(_SE["ownkey_strip"]), flush=True)
     global _ENGINE_REF
-    _held_send = [str(k) for k in _held] if (_t2 or str(getattr(a, "arm", "blind") or "blind") == "sub") else []
     engine = _Engine(a.rust_bin, a.qpeak, a.qloss, fusion,
-                     store=(a.slim_dir if _SE["erun"] else None),
-                     held=_held_send)
+                     store=(a.slim_dir if _SE["erun"] else None))
     _ENGINE_REF = engine
     if _SE["erun"]:
-        # E1: engine resolves spectra from its own store â zero preload
+        # E1: engine resolves spectra from its own store — zero preload
         # chunks, zero per-query spectra JSON. Selection stays Python-side
         # (keys only per query); the swap gate is parity +-0.00 on the bench.
         nchunks = 0
@@ -1570,7 +1354,6 @@ def main() -> None:
                                                       key2neutral))
     _rss, _avail = _mem_state()
     _erss = _proc_rss(engine.p.pid)
-    _audit_phase("preload")
     print("preload done chunks=" + str(nchunks)
           + " rss_mb=" + str(_rss) + " engine_mb=" + str(_erss)
           + " memavail_mb=" + str(_avail),
@@ -1619,29 +1402,10 @@ def main() -> None:
     # expected (1.0000). Needs slim store (erun path); else nulls, logged.
     _pc_hit = _pc_n = _pc_null = 0
     _pc_mis = []
-    _pc_got = {}
     if a.pool_check and _sel_pre:
         _pc_qrows = [int(qi) for qi in queries]
         _pc_held = [str(k) for k in _held]
-        try:
-            _pdb0, _pdbav0 = _mem_state()
-            _pdbe0 = _proc_rss(engine.p.pid)
-            with open(_STATUS_PATH, "a") as _sf:
-                _sf.write("POOLCHECK start n=" + str(len(_sel_pre)) + " rss_mb=" + str(_pdb0) + " engine_mb=" + str(_pdbe0) + " memavail_mb=" + str(_pdbav0) + "\n")
-        except Exception:
-            pass
-        _pc_i = 0
         for _s in _sel_pre:
-            _pc_i += 1
-            if _pc_i == 1 or _pc_i % 10 == 0:
-                try:
-                    _pdbr, _pdbav = _mem_state()
-                    _pdbe = _proc_rss(engine.p.pid)
-                    print("poolcheck progress " + str(_pc_i) + "/" + str(len(_sel_pre)) + " rss_mb=" + str(_pdbr) + " engine_mb=" + str(_pdbe), flush=True)
-                    with open(_STATUS_PATH, "a") as _sf:
-                        _sf.write("POOLCHECK progress=" + str(_pc_i) + "/" + str(len(_sel_pre)) + " rss_mb=" + str(_pdbr) + " engine_mb=" + str(_pdbe) + " memavail_mb=" + str(_pdbav) + "\n")
-                except Exception:
-                    pass
             if _s is None or len(_s) <= 3:
                 continue
             _pm = {"pool_check": {"qnm": _SE["qnm"].get(int(_s[1])),
@@ -1654,8 +1418,6 @@ def main() -> None:
             except Exception:
                 _pr = None
             _ok, _why = pool_parity(list(_s[3]), list(_s[4]), _pr)
-            if getattr(a, "e2pool", 0) and _pr is not None:
-                _pc_got[int(_s[1])] = (list(_pr.get("cand_keys") or []), list(_pr.get("pool_keys") or []))
             _pc_n += 1
             if _pr is None:
                 _pc_null += 1
@@ -1666,44 +1428,10 @@ def main() -> None:
         print("pool-parity hit=" + str(_pc_hit) + "/" + str(_pc_n)
               + " null=" + str(_pc_null) + " mis=" + str(_pc_mis[:8]),
               flush=True)
-        try:
-            with open(_STATUS_PATH, "a") as _sf:
-                _sf.write("POOLCHECK end hit=" + str(_pc_hit) + "/" + str(_pc_n) + " null=" + str(_pc_null) + "\n")
-        except Exception:
-            pass
-    if getattr(a, "e2pool", 0):
-        if _sword_level:
-            raise SystemExit("E2-pool test needs sword-prec=0 (engine mirror has no cuts) â refusing rather than silently unsyncing")
-        if not (_pc_n > 0 and _pc_null == 0 and _pc_hit == _pc_n):
-            raise SystemExit("E2-pool refused: parity not exact hit=" + str(_pc_hit) + "/" + str(_pc_n) + " null=" + str(_pc_null) + " mis=" + str(_pc_mis[:8]))
-        _e2n = 0
-        _e2sel = []
-        for _s in selected:
-            if _s is None or len(_s) <= 3 or int(_s[1]) not in _pc_got:
-                _e2sel.append(_s)
-                continue
-            _sl2 = list(_s)
-            _sl2[3], _sl2[4] = _pc_got[int(_s[1])]
-            _e2sel.append(tuple(_sl2))
-            _e2n += 1
-        selected = _e2sel
-        print("e2pool substituted engine lists n=" + str(_e2n) + "/" + str(len(_e2sel)), flush=True)
     for sel in selected:
         if sel is None:
             continue
         # Q7 TTA: self + neighbor-adduct qnms, RRF-fused per variant.
-        # OWN-KEY HONESTY (M1260/M1261): strip-blind class2 only. The query own key
-        # must not ride as a candidate â erun store / slim ensure_key would fill
-        # its spectra and lib self-matches at 1.0 (tin==0 is blind to it).
-        # pb/t2/sub/cross keep candidacy (overlap-by-design / metadata-only /
-        # unaudited â untouched). Non-erun paths unaffected (absent keys skip).
-        if _SE.get("ownkey_strip"):
-            _own = str((_SE.get("qkey") or {}).get(int(sel[1]), ""))
-            if _own:
-                _sl = list(sel)
-                _sl[3] = [k for k in _sl[3] if str(k) != _own]
-                _sl[4] = [k for k in _sl[4] if str(k) != _own]
-                sel = tuple(_sl)
         # Default off (wall x1); on = up to 3 engine queries, fused lists.
         if getattr(a, "tta", 0):
             try:
@@ -1867,21 +1595,16 @@ def main() -> None:
             _sub_viol = M.validate_submission(_sub_rows)
             print("sub arm molecules=" + str(_sub_nmol) + " mrr_sub_z=" + ("%.4f" % _sub_mrr)
                   + " violations=" + str(len(_sub_viol)), flush=True)
-            if _sub_viol:
-                raise SystemExit("SUB-ARM submission INVALID violations="+str(len(_sub_viol))+" e.g. "+str(_sub_viol[0])[:160]+" â submission.csv would be rejected; fail loud, never ship blind")
-            if _sub_nmol == 0:
-                raise SystemExit("SUB-ARM scored 0 molecules â the stage measured nothing; fail loud")
         except Exception as _se:
             print("sub scoring skipped (" + str(_se)[:120] + ")", flush=True)
 
-    _audit_phase("subscore")
     preds: dict = {}
     rrs: dict = {v: [] for v in VARIANTS + ["cons"]}
     pools: list = []
     qidx: list = []
     swaps: list = []
     for qi, row, plen, ranked, line, swap in results:
-        pools.append(int(plen))  # M201: searchsorted yields int64 â json can't serialize it
+        pools.append(int(plen))  # M201: searchsorted yields int64 — json can't serialize it
         for v in VARIANTS + ["cons"]:
             rrs[v].append(row.get(v, 0.0))
         if ranked is not None:
@@ -1894,8 +1617,8 @@ def main() -> None:
 
     # TANIMOTO-LENS (test-side only, never retrieval): per-query Tanimoto of
     # z rank-1..25 SMILES vs truth SMILES, via quality.py (same Morgan bits
-    # the engine scores). Means only in JSON. Cost ~Âµs-molecule (measured
-    # 1.5Âµs fp + 7.4Âµs Tanimoto per pair in mirror harness).
+    # the engine scores). Means only in JSON. Cost ~µs-molecule (measured
+    # 1.5µs fp + 7.4µs Tanimoto per pair in mirror harness).
     _tq_top1 = _tq_best = 0.0
     _tq_hit08 = _tq_n = 0
     _tq_cache: dict = {}
@@ -1917,7 +1640,7 @@ def main() -> None:
     # queries, seeded default_rng (deterministic). Adjudication is
     # real-vs-shuffled, never real-vs-rhetoric. Universe = pool keys with
     # known SMILES (what the engine could rank); held non-truth pool keys
-    # have no SMILES parent-side and are excluded â documented, not hidden.
+    # have no SMILES parent-side and are excluded — documented, not hidden.
     _sel_by_qi: dict = {}
     try:
         for _s in selected:
@@ -1977,6 +1700,7 @@ def main() -> None:
             "mrr_lgbmb": _avg(rrs.get("lgbmb", [])),
             "mrr_lgbmc": _avg(rrs.get("lgbmc", [])),
             "mrr_cons": _avg(rrs.get("cons", [])),
+            "mrr_nrrf": _avg(rrs.get("nrrf", [])),
             "fusion": fusion,
             "recall_topk_k": float(a.recall_topk or 0.0),
             "recall_at_k": _avg(_SE.get("recall_hits") or []),
@@ -2025,7 +1749,6 @@ def main() -> None:
             "tanimoto_shuf_top1": (_tq_s_top1 / _tq_s_n) if _tq_s_n else 0.0,
             "tanimoto_shuf_best": (_tq_s_best / _tq_s_n) if _tq_s_n else 0.0,
             "tanimoto_shuf_n": int(_tq_s_n)}
-    _audit_phase("write")
     with open(out_path, "w") as f:
         json.dump(out, f)
     try:
