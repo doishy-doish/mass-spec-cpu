@@ -1039,7 +1039,7 @@ def main() -> None:
             pass
     # FPPM (formula gate live, default-OFF legacy-identical; suffix rider per M235 25-input cap).
     # Bare fppm (any canary tail, e.g. -fppm1) => 8.5ppm; explicit value only as
-    # -fppm<ppm>ppm (e.g. -fppm20ppm). Unfed (no key2formula) => honest no-op.
+    # -fppm<ppm>ppm (e.g. -fppm20ppm). Unfed (no pool table) => honest no-op.
     # (V1c: canary digits used to parse as the ppm value; fixed 2026-12-03.)
     _fppm_s = str(a.out_suffix or "").lower()
     _fppm_m = _re.findall(r"fppm(\d+(?:\.\d+)?)ppm", _fppm_s)
