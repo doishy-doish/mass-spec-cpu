@@ -36,9 +36,14 @@ def load_groups(train_path):
     # (batch dicts + groups dict) and got the runner killed 2x at ~35s into
     # load. Same groups out, bounded peak. Heartbeat per batch (no silent age).
     pf = pq.ParquetFile(train_path, memory_map=True)
+    print("train_fp schema cols=" + str(pf.schema.names), flush=True)
+    from collections import Counter as _CC2
+    _instdist = _CC2()
     # R4a timsTOF weighting (M1396): instrument column is optional — train on
     # whatever the parquet carries; missing column = uniform weights (safe).
     _have_inst = "instrument_type" in pf.schema.names
+    if _have_inst:
+        cols = cols + ["instrument_type"]
     groups = {}
     seen = 0
     for batch in pf.iter_batches(batch_size=250_000, columns=cols):
@@ -55,10 +60,14 @@ def load_groups(train_path):
                 g["specs"].append((np.asarray(mz, dtype=np.float64), np.asarray(it, dtype=np.float64)))
             if r["precursor_mz"]:
                 g["precs"].append(float(r["precursor_mz"]))
-            if _have_inst and r.get("instrument_type"):
-                g["inst"].append(str(r["instrument_type"]))
+            if _have_inst:
+                _iv0 = r.get("instrument_type")
+                _instdist[str(_iv0)] += 1
+                if _iv0:
+                    g["inst"].append(str(_iv0))
         seen += batch.num_rows
         print("load groups rows=%d keys=%d" % (seen, len(groups)), flush=True)
+    print("train_fp have_inst=" + str(_have_inst) + " inst_dist=" + str(_instdist.most_common(15)), flush=True)
     return groups
 
 
