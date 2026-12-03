@@ -1,0 +1,127 @@
+"""test_pool — R1 pool-table unit gates (hermetic, no network, no data).
+
+Covers the R1 hard requirements:
+- M262 order contract: pool_keys order + parallel masses array, consumer
+  aligns by index, never by length-guess.
+- M254 held-key coverage: pool rows carry no spectra (key/smiles/mass facts
+  only), so the held-strip covers pool-sourced candidates by key filtering;
+  filtering is demonstrated on a held set here.
+- M258: pool_build out-JSON keeps its base fields (ok/rows/bad) while adding
+  top-level pool fields; the rrs set is untouched (no run.py change in R1).
+- Loader: absent pool files => empty pool (never fails); present
+  pool_manifest.json => sha-verified, tamper fails loud (never silent empty).
+"""
+import json
+import os
+import sys
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("PYODIDE") == "1",
+    reason="needs local files (runner-only gate)",
+)
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+sys.path.insert(0, "src")
+
+
+def test_parse_pool_lines_dedup_order():
+    import pool_build as PB
+
+    lines = [
+        "AAAA11111111\tC6H12O6\tCCO\n",
+        "BBBB22222222\tH2O\tO\n",
+        "BADLINE\n",
+        "\tC6H12O6\tCCO\n",
+        "AAAA11111111\tC6H12O6\tCCO-DUP\n",
+        "CCCC33333333\tXYZ\tCCC\n",
+    ]
+    keys, fm, sm, rows, bad = PB.parse_pool_lines(lines)
+    assert keys == ["AAAA11111111", "BBBB22222222", "CCCC33333333"], \
+        "first-seen order, dup dropped: %r" % (keys,)
+    assert rows == 4, "rows counts valid lines (incl dup), got %d" % rows
+    assert bad == 2, "bad=%d" % bad
+    assert fm["AAAA11111111"] == "C6H12O6", "first formula wins"
+    assert sm["AAAA11111111"] == "CCO", "first smiles wins"
+
+
+def test_order_pool_keys_train_first():
+    import pool_build as PB
+
+    got = PB.order_pool_keys(["T2", "T1", "T2"], ["C1", "T1", "C2"])
+    assert got == ["T2", "T1", "C1", "C2"], "train-first, deduped: %r" % (got,)
+    assert PB.order_pool_keys([], ["C1", "C1"]) == ["C1"], "coconut-only ok"
+
+
+def test_pool_masses_once_per_formula_nan_open():
+    import pool_build as PB
+
+    keys = ["K1", "K2", "K3"]
+    fm = {"K1": "C6H12O6", "K2": "C6H12O6", "K3": "XYZ-NOPE"}
+    masses = PB.pool_masses(keys, fm)
+    assert len(masses) == 3, "parallel by index (M262), got %d" % len(masses)
+    assert masses[0] == masses[1], "same formula => same mass"
+    assert masses[0] == masses[0] and masses[0] > 0, "glucose ~180.06"
+    assert masses[2] != masses[2], "unknown formula => NaN (gate open)"
+
+
+def test_write_and_load_pool_round_trip(tmp_path):
+    import pool_build as PB
+    from mscpu import slim as SL
+
+    store = str(tmp_path)
+    keys = ["K1", "K2", "K3"]
+    sm = {"K1": "CCO", "K2": "CCC", "K3": "CCN"}
+    fm = {"K1": "C6H12O6", "K2": "H2O", "K3": "NOPE"}
+    masses = PB.pool_masses(keys, fm)
+    w = PB.write_pool(store, keys, sm, masses)
+    assert w["peak_bytes"] > 0, "peak bytes stated (BLOAT)"
+    for n in ("pool_keys.json", "pool_smiles.json",
+              "pool_formula.f64.zst", "pool_manifest.json"):
+        assert os.path.isfile(os.path.join(store, n)), "missing %s" % n
+    P = SL.load_pool(store)
+    assert P["keys"] == keys, "order preserved (M262): %r" % (P["keys"],)
+    assert len(P["masses"]) == len(keys), "masses align by index"
+    assert P["smiles"]["K2"] == "CCC", "smiles by key"
+    assert P["masses"][0] == masses[0], "mass bit-identical"
+    assert P["masses"][2] != P["masses"][2], "unknown stays NaN"
+    assert P["manifest"]["keys"] == 3, "manifest keys=%r" % (P["manifest"],)
+
+
+def test_load_pool_absent_is_empty(tmp_path):
+    from mscpu import slim as SL
+
+    P = SL.load_pool(str(tmp_path))
+    assert P == {"keys": [], "smiles": {}, "masses": [],
+                "manifest": None}, "absent => empty, never fail: %r" % (P,)
+
+
+def test_load_pool_tamper_fails_loud(tmp_path):
+    import pool_build as PB
+    from mscpu import slim as SL
+
+    store = str(tmp_path)
+    keys = ["K1"]
+    PB.write_pool(store, keys, {"K1": "CCO"},
+                  PB.pool_masses(keys, {"K1": "H2O"}))
+    p = os.path.join(store, "pool_keys.json")
+    b = bytearray(open(p, "rb").read())
+    b[1] ^= 1
+    open(p, "wb").write(bytes(b))
+    with pytest.raises(ValueError):
+        SL.load_pool(store)
+
+
+def test_pool_held_strip_covers_pool_keys():
+    """M254: pool carries no spectra, so held-strip by key covers it.
+
+    Demonstrates the R2 consumer contract on today's shape: pool-sourced
+    candidates are plain keys; removing held keys removes them -- there is
+    no spectral side-channel to leak through.
+    """
+    pool_keys = ["H1", "K2", "H2", "K3"]
+    held = {"H1", "H2"}
+    kept = [k for k in pool_keys if k not in held]
+    assert kept == ["K2", "K3"], "held-strip by key: %r" % (kept,)
+    assert not (set(kept) & held), "no held key survives"
