@@ -220,6 +220,22 @@ pub fn analog_window(
 /// Top-k keys by summed reciprocal rank (mirrors predict.aggregate: ranks
 /// 0..24 score, per-list dedupe, empty keys skipped, ties keep first-seen
 /// order via the stable sort over insertion order).
+/// R3 FPPM gate mask over a candidate shortlist (mirrors run.py fppm_filter).
+/// masses[i] parallels the candidate order; None (= NaN mass or missing pool
+/// index) passes OPEN, exactly like the numpy isnan-or-within rule.
+/// Call-site responsibilities (matching fppm_filter's early returns):
+/// skip the mask when ppm <= 0, qnm is NaN/<=0, or the pool is unfed;
+/// keep the original list when the mask would empty it.
+pub fn fppm_mask(qnm: f64, ppm: f64, masses: &[Option<f64>]) -> Vec<bool> {
+    masses
+        .iter()
+        .map(|m| match m {
+            None => true,
+            Some(mm) => (qnm - mm).abs() / mm * 1e6 <= ppm,
+        })
+        .collect()
+}
+
 pub fn aggregate(ranked: &[Vec<String>], k: usize) -> Vec<String> {
     let mut score: HashMap<String, f64> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
@@ -455,6 +471,29 @@ mod boundary_tests {
             1500,
         );
         assert_eq!(got, s(&["a"])); // a only: b,c are candidates (excluded); 190/205 belong to b/c; 260/400 outside +-50
+    }
+
+    #[test]
+    fn fppm_mask_keep_drop_open() {
+        // mirrors fppm_filter on [glucose-self, far, unknown, zero-mass]:
+        // within-ppm keeps, far drops, None opens, zero-mass drops (numpy inf).
+        let ms = vec![
+            Some(180.06338810418),
+            Some(200.0),
+            None,
+            Some(0.0),
+        ];
+        assert_eq!(
+            fppm_mask(180.06338810418, 8.5, &ms),
+            vec![true, false, true, false]
+        );
+    }
+
+    #[test]
+    fn fppm_mask_ppm_margins() {
+        // dev 5.0 keeps, dev 20.0 drops, water-vs-100 far drops.
+        let ms = vec![Some(100.0005), Some(100.002), Some(18.01056468403)];
+        assert_eq!(fppm_mask(100.0, 8.5, &ms), vec![true, false, false]);
     }
 
     #[test]

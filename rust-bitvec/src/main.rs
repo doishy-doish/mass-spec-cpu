@@ -825,6 +825,11 @@ struct EngineIn {
     /// qrows (class2/cross) or held keys (class3) define the library split.
     #[serde(default)]
     pool_check: Option<PoolCheck>,
+    /// R3 select parity: engine rebuilds the FULL select_task output
+    /// (neutral window + FPPM gate over pool tables + analog pool).
+    /// Python compares key-for-key (r3sel rider); selection stays Python's.
+    #[serde(default)]
+    select: Option<SelectIn>,
 }
 
 #[derive(Deserialize)]
@@ -835,6 +840,30 @@ struct PoolCheck {
     mask: String,
     qrows: Vec<usize>,
     held: Vec<String>,
+}
+
+/// R3 select parity: full-selection mirror (pool_check + FPPM gate).
+/// fppm_ppm mirrors run.py formula_ppm (0 = gate off, like fppm_filter).
+#[derive(Deserialize)]
+struct SelectIn {
+    qnm: Option<f64>,
+    prec_q: f64,
+    ppm: f64,
+    fppm_ppm: f64,
+    mask: String,
+    qrows: Vec<usize>,
+    held: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct SelectOut {
+    cand_keys: Vec<String>,
+    pool_keys: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct SelectReply {
+    select: Option<SelectOut>,
 }
 
 #[derive(Serialize)]
@@ -1923,6 +1952,19 @@ fn sengine(params: EngineParams) {
         slim_pos = pos;
         slim_store = Some(st);
     }
+    // R3: pool mass index for the engine-side select mirror (train-first
+    // universe + formula masses). Absent pool files => empty (parity nulls).
+    let mut pool_mass_idx: std::collections::HashMap<String, f64> =
+        std::collections::HashMap::new();
+    if let Some(dir) = params.store.clone() {
+        let ps = slim::load_pool_optional(std::path::Path::new(&dir));
+        eprintln!("sengine: pool table loaded keys={}", ps.keys.len());
+        for (i, k) in ps.keys.iter().enumerate() {
+            if let Some(Some(m)) = ps.masses.get(i) {
+                pool_mass_idx.entry(k.clone()).or_insert(*m);
+            }
+        }
+    }
     // B1 held-row filter (M1259): built once, params are fixed for the run.
     let held_set: std::collections::HashSet<String> =
         params.held.iter().cloned().collect();
@@ -2021,6 +2063,92 @@ fn sengine(params: EngineParams) {
                         })
                     });
                     PoolCheckReply { pool_check: out }
+                }
+            };
+            writeln!(h, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
+            h.flush().unwrap();
+            continue;
+        }
+        // R3 select parity: engine rebuilds the FULL select_task output
+        // (neutral window + FPPM gate over pool tables + analog pool).
+        // Python compares key-for-key (r3sel rider); selection stays Python's.
+        if let Some(sc) = m.select {
+            let reply = match slim_store.as_ref() {
+                None => SelectReply { select: None },
+                Some(st) => {
+                    let same = match &pool_cache {
+                        Some((km, kq, kh, _))
+                            if *km == sc.mask && *kq == sc.qrows && *kh == sc.held =>
+                        {
+                            true
+                        }
+                        _ => false,
+                    };
+                    if !same {
+                        let arr = build_pool_arrays(
+                            st,
+                            &slim_pos,
+                            &sc.mask,
+                            &sc.qrows,
+                            &sc.held,
+                        );
+                        pool_cache = Some((
+                            sc.mask.clone(),
+                            sc.qrows.clone(),
+                            sc.held.clone(),
+                            arr,
+                        ));
+                    }
+                    let arrays = &pool_cache.as_ref().expect("pool cache built").3;
+                    // qnm None or empty window mirrors select_task's None.
+                    let out = sc.qnm.and_then(|qnm| {
+                        let (_, _, ck) = boundary::ppm_window(
+                            &arrays.masses,
+                            &arrays.skeys,
+                            qnm,
+                            sc.ppm,
+                        );
+                        if ck.is_empty() {
+                            return None;
+                        }
+                        // R3 FPPM gate (mirrors fppm_filter: NaN/missing open,
+                        // non-empty-keep, unfed/NaN-q/<=0-q/<=0-ppm no-op).
+                        let mut ck = ck;
+                        if sc.fppm_ppm > 0.0
+                            && qnm.is_finite()
+                            && qnm > 0.0
+                            && !pool_mass_idx.is_empty()
+                        {
+                            let ms: Vec<Option<f64>> = ck
+                                .iter()
+                                .map(|k| pool_mass_idx.get(k).copied())
+                                .collect();
+                            let flags = boundary::fppm_mask(qnm, sc.fppm_ppm, &ms);
+                            let kept: Vec<String> = ck
+                                .into_iter()
+                                .zip(flags.into_iter())
+                                .filter(|(_, keep)| *keep)
+                                .map(|(k, _)| k)
+                                .collect();
+                            if !kept.is_empty() {
+                                ck = kept;
+                            }
+                        }
+                        let cs: std::collections::HashSet<String> =
+                            ck.iter().cloned().collect();
+                        let pool = boundary::analog_window(
+                            &arrays.precs,
+                            &arrays.pkeys,
+                            sc.prec_q,
+                            &cs,
+                            1500,
+                        );
+                        Some(SelectOut {
+                            cand_keys: ck,
+                            pool_keys: pool,
+                        })
+                    });
+                    SelectReply { select: out }
                 }
             };
             writeln!(h, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
@@ -2748,6 +2876,34 @@ fn main() {
         );
         return;
     }
+    if let Some(pos) = args.iter().position(|a| a == "build-pool") {
+        // R3 pool-table emission (byte-twin of scripts/pool_build.py).
+        // Train keys order comes from slim keys.json (first-seen);
+        // train smiles fill from <out>/smiles.json unless --slim-smiles given.
+        let mut tsv: Option<String> = None;
+        let mut keys: Option<String> = None;
+        let mut slim_smiles: Option<String> = None;
+        let mut out: Option<String> = None;
+        let mut it = args.iter().skip(pos + 1);
+        while let Some(a) = it.next() {
+            if a == "--tsv" {
+                tsv = it.next().cloned();
+            } else if a == "--train-keys" {
+                keys = it.next().cloned();
+            } else if a == "--slim-smiles" {
+                slim_smiles = it.next().cloned();
+            } else if a == "--out" {
+                out = it.next().cloned();
+            }
+        }
+        slimbuild::build_pool_main(
+            &tsv.expect("build-pool: missing --tsv TSV[.gz]"),
+            &keys.expect("build-pool: missing --train-keys keys.json"),
+            slim_smiles.as_deref(),
+            &out.expect("build-pool: missing --out DIR"),
+        );
+        return;
+    }
     if let Some(pos) = args.iter().position(|a| a == "slimcheck") {
         // Equivalence probe for the slim port (test-then-swap): load the
         // store with the Rust loader and print the fingerprint + row bits.
@@ -2770,7 +2926,7 @@ fn main() {
         }
         return;
     }
-    eprintln!("usage: binvec <structs|sengine|dump-fp|slimcheck --store DIR [--row I]|build-slim --train P --out D>");
+    eprintln!("usage: binvec <structs|sengine|dump-fp|slimcheck --store DIR [--row I]|build-slim --train P --out D|build-pool --tsv T --train-keys K --out D>");
     std::process::exit(2);
 }
 

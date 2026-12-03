@@ -166,3 +166,81 @@ def test_fppm_filter_missing_index_passes_open():
     idx = {"K1": 0}
     assert RUN.fppm_filter(["K1", "GHOST"], 180.063, 8.5,
                            idx, [180.063]) == ["K1", "GHOST"]
+
+
+BIN = os.path.join("rust-bitvec", "target", "release", "binvec")
+
+
+def _need_bin():
+    if not os.path.isfile(BIN):
+        pytest.skip("rust binary absent (local run) — runner-only gate")
+
+
+def _r3_tiny_dirs(tmp_path):
+    import gzip as _gz
+    with open(os.path.join(str(tmp_path), "keys.json"), "w") as f:
+        json.dump(["T1", "K2"], f)
+    with open(os.path.join(str(tmp_path), "smiles.json"), "w") as f:
+        json.dump({"T1": "CC", "K2": "SLIM-O"}, f)
+    rows = ["K1\tC6H12O6\tCCO\n", "K2\tH2O\tO\n", "K3\tNOPE\tN\n", "K1\tC6H12O6\tDUP\n", "BADLINE\n"]
+    with _gz.open(os.path.join(str(tmp_path), "pool.tsv.gz"), "wt") as f:
+        f.writelines(rows)
+
+
+def _run_build_pool(tmp_path):
+    import shutil as _sh
+    import subprocess as _sp
+    _need_bin()
+    _r3_tiny_dirs(tmp_path)
+    out = os.path.join(str(tmp_path), "slim")
+    os.makedirs(out)
+    _sh.copy(os.path.join(str(tmp_path), "keys.json"), os.path.join(out, "keys.json"))
+    _sh.copy(os.path.join(str(tmp_path), "smiles.json"), os.path.join(out, "smiles.json"))
+    p = _sp.run([BIN, "build-pool", "--tsv", os.path.join(str(tmp_path), "pool.tsv.gz"), "--train-keys", os.path.join(out, "keys.json"), "--out", out], capture_output=True, text=True, timeout=300)
+    assert p.returncode == 0, "build-pool failed: %s" % ((p.stderr or "")[-800:])
+    return out
+
+
+def test_build_pool_matches_python_write_pool(tmp_path):
+    zstd = pytest.importorskip("zstandard")
+    import hashlib as _hl
+    import struct as _st
+    import pool_build as PB
+    out = _run_build_pool(tmp_path)
+    coconut_keys = ["K1", "K2", "K3"]
+    coconut_fm = {"K1": "C6H12O6", "K2": "H2O", "K3": "NOPE"}
+    coconut_sm = {"K1": "CCO", "K2": "O", "K3": "N"}
+    slim_sm = {"T1": "CC", "K2": "SLIM-O"}
+    pool_keys = PB.order_pool_keys(["T1", "K2"], coconut_keys)
+    assert pool_keys == ["T1", "K2", "K1", "K3"], pool_keys
+    sm = dict(coconut_sm)
+    for k, v in slim_sm.items():
+        if k not in sm:
+            sm[k] = v
+    assert sm == {"K1": "CCO", "K2": "O", "K3": "N", "T1": "CC"}, sm
+    masses = PB.pool_masses(pool_keys, coconut_fm)
+    pydir = os.path.join(str(tmp_path), "py")
+    w = PB.write_pool(pydir, pool_keys, sm, masses)
+    assert w["peak_bytes"] > 0, "peak bytes stated (BLOAT)"
+    for name in ("pool_keys.json", "pool_smiles.json"):
+        a = open(os.path.join(out, name), "rb").read()
+        b = open(os.path.join(pydir, name), "rb").read()
+        assert a == b, "%s bytes differ" % name
+    for tag, base in (("rs", out), ("py", pydir)):
+        raw = zstd.decompress(open(os.path.join(base, "pool_formula.f64.zst"), "rb").read())
+        vals = _st.unpack("<%dd" % len(pool_keys), raw)
+        assert len(vals) == len(pool_keys)
+        for i, v in enumerate(vals):
+            e = masses[i]
+            if e != e:
+                assert v != v, "%s idx %d should be NaN" % (tag, i)
+            else:
+                assert v == e, "%s idx %d bits differ %r vs %r" % (tag, i, v, e)
+    for tag, base in (("rs", out), ("py", pydir)):
+        man = json.load(open(os.path.join(base, "pool_manifest.json")))
+        assert man["keys"] == 4 and man["codec"] == "f64le+zstd3", man
+        assert man["note"].startswith("R1 pool table"), man
+        for n, h in man["files"].items():
+            got = _hl.sha256(open(os.path.join(base, n), "rb").read()).hexdigest()
+            assert got == h, (tag, n)
+

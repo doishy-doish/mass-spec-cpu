@@ -543,3 +543,286 @@ pub fn build_slim_main(train: &str, out: &str) {
         meta.len()
     );
 }
+
+// ---------- R3 pool-table emission (byte-twin of scripts/pool_build.py) ----------
+
+/// Monoisotopic element masses (must equal input_plugs.MONO exactly).
+const MONO: &[(&str, f64)] = &[
+    ("C", 12.0),
+    ("H", 1.00782503223),
+    ("N", 14.00307400443),
+    ("O", 15.99491461957),
+    ("S", 31.9720711744),
+    ("P", 30.9737619985),
+    ("F", 18.99840316273),
+    ("Cl", 34.968852682),
+    ("Br", 78.9183376),
+    ("I", 126.9044719),
+    ("Na", 22.9897692809),
+    ("K", 38.9637074864),
+];
+
+fn mono_lookup(el: &str) -> Option<f64> {
+    MONO.iter().find(|(e, _)| *e == el).map(|(_, m)| *m)
+}
+
+/// Monoisotopic mass of a formula string; None on empty/unknown (callers map
+/// to NaN/open). Tokenizer replicates re.findall(r"([A-Z][a-z]?)(\d*)")
+/// scan order; the sum is token-order f64, bit-identical to formula_mass.
+fn formula_mass_f64(formula: &str) -> Option<f64> {
+    let b = formula.as_bytes();
+    let mut total = 0.0;
+    let mut n = 0usize;
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_uppercase() {
+            i += 1;
+            continue;
+        }
+        let mut el = String::from(b[i] as char);
+        i += 1;
+        if i < b.len() && b[i].is_ascii_lowercase() {
+            el.push(b[i] as char);
+            i += 1;
+        }
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        let count: f64 = if start == i {
+            1.0
+        } else {
+            match std::str::from_utf8(&b[start..i]).unwrap().parse::<f64>() {
+                Ok(v) if v.is_finite() => v,
+                _ => return None,
+            }
+        };
+        total += mono_lookup(&el)? * count;
+        n += 1;
+    }
+    if n == 0 {
+        None
+    } else {
+        Some(total)
+    }
+}
+
+/// pool_manifest.json byte-twin of pool_build.write_pool (indent=2 shape).
+fn json_pool_manifest(n_keys: usize, files: &[(String, String)]) -> String {
+    let mut s = String::from("{\n");
+    s.push_str(&format!("  \"keys\": {},\n", n_keys));
+    s.push_str("  \"codec\": \"f64le+zstd3\",\n");
+    s.push_str("  \"files\": {\n");
+    for (i, (name, sha)) in files.iter().enumerate() {
+        s.push_str("    ");
+        json_escape_into(name, &mut s);
+        s.push_str(": ");
+        json_escape_into(sha, &mut s);
+        if i + 1 < files.len() {
+            s.push(',');
+        }
+        s.push('\n');
+    }
+    s.push_str("  },\n");
+    s.push_str("  \"note\": \"R1 pool table: train-first key universe + first smiles + monoisotopic mass (NaN = unknown). No scoring use (R2).\"\n");
+    s.push('}');
+    s
+}
+
+/// R3: emit pool_keys.json / pool_smiles.json / pool_formula.f64.zst /
+/// pool_manifest.json into a slim dir (train store files untouched).
+/// train_keys_json: JSON array of key14 (slim keys.json order = first-seen);
+/// missing/unreadable => coconut-only (mirrors _train_keys_ordered fallback).
+/// tsv: COCONUT pool file, plain or .gz (magic sniffed), 3-col key14/formula/smiles.
+/// slim_smiles: optional JSON key->smiles map filling train keys missing from
+/// COCONUT (default: <out>/smiles.json when present).
+pub fn build_pool_main(
+    tsv: &str,
+    train_keys_json: &str,
+    slim_smiles_json: Option<&str>,
+    out: &str,
+) {
+    use std::io::Read;
+    let t0 = std::time::Instant::now();
+    hb(&t0, "start", &format!("tsv={}", tsv));
+    let raw =
+        std::fs::read(tsv).unwrap_or_else(|e| panic!("build-pool: read {}: {}", tsv, e));
+    let text: String = if raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
+        let mut s = String::new();
+        flate2::read::GzDecoder::new(&raw[..])
+            .read_to_string(&mut s)
+            .expect("build-pool: gunzip");
+        s
+    } else {
+        String::from_utf8(raw).expect("build-pool: tsv not UTF-8")
+    };
+    // First-wins dedupe on truncated key14 (mirrors parse_pool_lines).
+    let mut coconut_keys: Vec<String> = Vec::new();
+    let mut coconut_formula: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    let mut coconut_smiles: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    let mut rows: usize = 0;
+    let mut bad: usize = 0;
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() != 3 || parts[0].is_empty() {
+            bad += 1;
+            continue;
+        }
+        let k: String = parts[0].chars().take(14).collect();
+        if coconut_formula.contains_key(&k) {
+            rows += 1;
+            continue;
+        }
+        coconut_formula.insert(k.clone(), parts[1].to_string());
+        coconut_smiles.insert(k.clone(), parts[2].to_string());
+        coconut_keys.push(k);
+        rows += 1;
+    }
+    hb(
+        &t0,
+        "tsv_parsed",
+        &format!("rows={} bad={} keys={}", rows, bad, coconut_keys.len()),
+    );
+    // Train-first order (mirrors order_pool_keys).
+    let tkeys: Vec<String> = std::fs::read(train_keys_json)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok())
+        .unwrap_or_default();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut pool_keys: Vec<String> = Vec::new();
+    for k in tkeys.iter().chain(coconut_keys.iter()) {
+        if k.is_empty() || seen.contains(k) {
+            continue;
+        }
+        seen.insert(k.clone());
+        pool_keys.push(k.clone());
+    }
+    // Smiles: COCONUT first-wins, slim fills train keys missing from COCONUT.
+    let mut sm: std::collections::HashMap<String, String> = coconut_smiles;
+    let mut slim_sm: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    let default_smiles = std::path::Path::new(out).join("smiles.json");
+    let sm_path: Option<std::path::PathBuf> = match slim_smiles_json {
+        Some(p) => Some(std::path::PathBuf::from(p)),
+        None => {
+            if default_smiles.is_file() {
+                Some(default_smiles)
+            } else {
+                None
+            }
+        }
+    };
+    if let Some(p) = sm_path {
+        if let Ok(b) = std::fs::read(&p) {
+            if let Ok(m) =
+                serde_json::from_slice::<std::collections::HashMap<String, String>>(&b)
+            {
+                slim_sm = m;
+            }
+        }
+    }
+    for (k, v) in slim_sm {
+        sm.entry(k).or_insert(v);
+    }
+    // Masses: COCONUT-formula-only lookup (train keys unmapped => NaN),
+    // one computation per unique formula (mirrors pool_masses).
+    let mut uniq: std::collections::HashMap<String, Option<f64>> =
+        std::collections::HashMap::new();
+    for k in &pool_keys {
+        if let Some(f) = coconut_formula.get(k) {
+            if !f.is_empty() && !uniq.contains_key(f) {
+                uniq.insert(f.clone(), formula_mass_f64(f));
+            }
+        }
+    }
+    let masses: Vec<f64> = pool_keys
+        .iter()
+        .map(|k| match coconut_formula.get(k) {
+            Some(f) if !f.is_empty() => uniq.get(f).copied().flatten().unwrap_or(f64::NAN),
+            _ => f64::NAN,
+        })
+        .collect();
+    // Write (train store files untouched; JSONs byte-twin, zst decode-equal).
+    let dir = Path::new(out);
+    std::fs::create_dir_all(dir)
+        .unwrap_or_else(|e| panic!("build-pool: mkdir {}: {}", out, e));
+    let mut files: Vec<(String, String)> = Vec::new();
+    write_plain(
+        dir,
+        &mut files,
+        "pool_keys.json",
+        json_str_list(&pool_keys).as_bytes(),
+    );
+    let sm_pairs: Vec<(String, String)> = pool_keys
+        .iter()
+        .map(|k| (k.clone(), sm.get(k).cloned().unwrap_or_default()))
+        .collect();
+    write_plain(
+        dir,
+        &mut files,
+        "pool_smiles.json",
+        json_str_map(&sm_pairs).as_bytes(),
+    );
+    zwrite(dir, &mut files, "pool_formula.f64.zst", &le_bytes_f64(&masses));
+    let man = json_pool_manifest(pool_keys.len(), &files);
+    std::fs::write(dir.join("pool_manifest.json"), man.as_bytes())
+        .unwrap_or_else(|e| panic!("build-pool: write manifest: {}", e));
+    let total_bytes: u64 = files
+        .iter()
+        .map(|(n, _)| std::fs::metadata(dir.join(n)).map(|m| m.len()).unwrap_or(0))
+        .sum::<u64>()
+        + std::fs::metadata(dir.join("pool_manifest.json"))
+            .map(|m| m.len())
+            .unwrap_or(0);
+    hb(&t0, "pool_written", &format!("out={} bytes={}", out, total_bytes));
+    println!(
+        "{{\"pool_keys\": {}, \"pool_rows\": {}, \"pool_bad\": {}, \"pool_bytes\": {}}}",
+        pool_keys.len(),
+        rows,
+        bad,
+        total_bytes
+    );
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    #[test]
+    fn mono_glucose_water_bit_exact() {
+        // cross-checks vs input_plugs.formula_mass (JS-double reference values).
+        let g = formula_mass_f64("C6H12O6").expect("glucose parses");
+        assert_eq!(g.to_bits(), 180.06338810418f64.to_bits());
+        let w = formula_mass_f64("H2O").expect("water parses");
+        assert_eq!(w.to_bits(), 18.01056468403f64.to_bits());
+        assert!(formula_mass_f64("XYZ-NOPE").is_none());
+        assert!(formula_mass_f64("").is_none());
+        assert!(formula_mass_f64("h2o").is_none());
+    }
+
+    #[test]
+    fn mono_tokenizer_mirrors_findall() {
+        // "CCl4" = C + Cl4 (two-letter element wins); "NaCl" = Na + Cl.
+        let a = formula_mass_f64("CCl4").expect("parses");
+        let b = 12.0 + 34.968852682 * 4.0;
+        assert_eq!(a.to_bits(), b.to_bits());
+        let c = formula_mass_f64("NaCl").expect("parses");
+        let d = 22.9897692809 + 34.968852682;
+        assert_eq!(c.to_bits(), d.to_bits());
+    }
+
+    #[test]
+    fn pool_manifest_byte_shape() {
+        let got = json_pool_manifest(
+            2,
+            &[
+                ("pool_keys.json".to_string(), "aa".to_string()),
+                ("pool_smiles.json".to_string(), "bb".to_string()),
+            ],
+        );
+        let want = "{\n  \"keys\": 2,\n  \"codec\": \"f64le+zstd3\",\n  \"files\": {\n    \"pool_keys.json\": \"aa\",\n    \"pool_smiles.json\": \"bb\"\n  },\n  \"note\": \"R1 pool table: train-first key universe + first smiles + monoisotopic mass (NaN = unknown). No scoring use (R2).\"\n}";
+        assert_eq!(got, want);
+    }
+}

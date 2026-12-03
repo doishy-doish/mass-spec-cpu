@@ -1012,6 +1012,8 @@ def main() -> None:
     if "e2pool" in (a.out_suffix or ""):
         a.pool_check = 1  # E2: parity-verify first, then substitute engine lists
         a.e2pool = 1
+    if "r3sel" in (a.out_suffix or ""):
+        a.r3sel = 1  # R3: engine rebuilds full selection; exact parity expected, scoring stays Python's
     if "noslim" in (a.out_suffix or ""):
         a.slim_dir = "none"  # force parquet path (sub-arm reference runs; M1259)
     if "-dump" in (a.out_suffix or ""):
@@ -1481,7 +1483,7 @@ def main() -> None:
     _sword_level = _sword_only or _sword_raw
     _sword_c = [0, 0, 0, 0]
     # E2-pool parity: pre-sword snapshot (engine mirror has no cuts).
-    _sel_pre = list(selected) if a.pool_check else []
+    _sel_pre = list(selected) if (a.pool_check or getattr(a, "r3sel", 0)) else []
     _sword_fb = 0.0
     _sword_fn = 0
     if _sword_level:
@@ -1717,6 +1719,8 @@ def main() -> None:
     _pc_hit = _pc_n = _pc_null = 0
     _pc_mis = []
     _pc_got = {}
+    _sl_hit = _sl_n = _sl_null = 0
+    _sl_mis = []
     if a.pool_check and _sel_pre:
         _pc_qrows = [int(qi) for qi in queries]
         _pc_held = [str(k) for k in _held]
@@ -1785,6 +1789,49 @@ def main() -> None:
             _e2n += 1
         selected = _e2sel
         print("e2pool substituted engine lists n=" + str(_e2n) + "/" + str(len(_e2sel)), flush=True)
+    # R3 select parity: engine rebuilds the FULL pre-sword selection
+    # (neutral window + FPPM gate over pool tables + analog pool); exact
+    # match expected (1.0000). Scoring stays Python's (no substitution).
+    # Needs slim store (erun path); else nulls, logged. Mirror has no
+    # SWORD cuts and no instrument data: refuse rather than unsync.
+    if getattr(a, "r3sel", 0) and _sel_pre:
+        if _sword_level:
+            raise SystemExit("R3-select test needs sword-prec=0 (engine mirror has no cuts) — refusing rather than silently unsyncing")
+        if _SE.get("inst_bonus"):
+            raise SystemExit("R3-select test needs inst-bonus=0 (engine mirror has no instrument data) — refusing rather than silently unsyncing")
+        _sl_qrows = [int(qi) for qi in queries]
+        _sl_held = [str(k) for k in _held]
+        _sl_i = 0
+        for _s in _sel_pre:
+            _sl_i += 1
+            if _s is None or len(_s) <= 3:
+                continue
+            _sm = {"select": {"qnm": _SE["qnm"].get(int(_s[1])),
+                              "prec_q": float(_s[5]),
+                              "ppm": float(a.ppm or 8.5),
+                              "fppm_ppm": float(getattr(a, "formula_ppm", 0.0) or 0.0),
+                              "mask": str(a.mask),
+                              "qrows": _sl_qrows, "held": _sl_held}}
+            try:
+                _sr = engine.query(_sm).get("select")
+            except Exception:
+                _sr = None
+            _ok, _why = pool_parity(list(_s[3]), list(_s[4]), _sr)
+            _sl_n += 1
+            if _sr is None:
+                _sl_null += 1
+            elif _ok:
+                _sl_hit += 1
+            else:
+                _sl_mis.append((int(_s[1]), _why))
+        print("select-parity hit=" + str(_sl_hit) + "/" + str(_sl_n)
+              + " null=" + str(_sl_null) + " mis=" + str(_sl_mis[:8]),
+              flush=True)
+        try:
+            with open(_STATUS_PATH, "a") as _sf:
+                _sf.write("SELECT end hit=" + str(_sl_hit) + "/" + str(_sl_n) + " null=" + str(_sl_null) + "\n")
+        except Exception:
+            pass
     for sel in selected:
         if sel is None:
             continue
@@ -2094,6 +2141,7 @@ def main() -> None:
             "sword_fb_rate": (_sword_fb / _sword_fn) if _sword_fn else None,
             "pool_parity_rate": (_pc_hit / _pc_n if _pc_n else None),
             "pool_parity_n": int(_pc_n), "pool_parity_nulls": int(_pc_null),
+            "select_parity_hit": int(_sl_hit), "select_parity_n": int(_sl_n), "select_parity_nulls": int(_sl_null),
             "keys_total": _ncand + _npool, "n_truths": len(_truths),
             "hit1": _avg([r == 1.0 for r in rrs["z"]]),
             "hit25": _avg([r > 0 for r in rrs["z"]]),
