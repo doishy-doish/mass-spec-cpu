@@ -1749,7 +1749,7 @@ def main() -> None:
             _pm = {"pool_check": {"qnm": _SE["qnm"].get(int(_s[1])),
                                   "prec_q": float(_s[5]),
                                   "ppm": float(a.ppm or 8.5),
-                                  "mask": str(a.mask),
+                                  "mask": str(a.mask), "phonebook": bool(_pb),
                                   "qrows": _pc_qrows, "held": _pc_held}}
             try:
                 _pr = engine.query(_pm).get("pool_check")
@@ -1811,7 +1811,7 @@ def main() -> None:
                               "prec_q": float(_s[5]),
                               "ppm": float(a.ppm or 8.5),
                               "fppm_ppm": float(getattr(a, "formula_ppm", 0.0) or 0.0),
-                              "mask": str(a.mask),
+                              "mask": str(a.mask), "phonebook": bool(_pb),
                               "qrows": _sl_qrows, "held": _sl_held}}
             try:
                 _sr = engine.query(_sm).get("select")

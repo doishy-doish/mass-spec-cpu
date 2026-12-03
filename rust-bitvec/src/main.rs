@@ -840,6 +840,8 @@ struct PoolCheck {
     mask: String,
     qrows: Vec<usize>,
     held: Vec<String>,
+    #[serde(default)]
+    phonebook: bool,
 }
 
 /// R3 select parity: full-selection mirror (pool_check + FPPM gate).
@@ -853,6 +855,8 @@ struct SelectIn {
     mask: String,
     qrows: Vec<usize>,
     held: Vec<String>,
+    #[serde(default)]
+    phonebook: bool,
 }
 
 #[derive(Serialize)]
@@ -991,6 +995,7 @@ fn build_pool_arrays(
     _mask: &str,
     _qrows: &[usize],
     held: &[String],
+    phonebook: bool,
 ) -> PoolArrays {
     // neutral view: all keys.
     let mut keys_sorted: Vec<String> = st.keys.clone();
@@ -1017,10 +1022,13 @@ fn build_pool_arrays(
     // stable: equal/NaN keep byte-sorted key order = numpy stable semantics.
     let masses: Vec<f64> = neut.iter().map(|(n, _)| *n).collect();
     let skeys: Vec<String> = neut.into_iter().map(|(_, k)| k).collect();
-    // prec view: library keys only. ALL masks exclude held KEYS
+    // prec view: library keys only. Non-phonebook arms exclude held KEYS
     // (PHONEBOOK-STRIP 2026-11-24: every spectrum of a test molecule leaves
     // the library — mirrors validation.split_* exactly; query rows' keys are
     // in held, so row exclusion is subsumed. qrows stay in the cache key).
+    // Phonebook arm lifts the exclusion (split phonebook=True keeps held keys
+    // IN the library); without this the engine pool drops held truths that
+    // Python keeps, and parity fails pool-only by exactly those keys.
     let key_excl: std::collections::HashSet<&str> =
         held.iter().map(|x| x.as_str()).collect();
     let mut first: std::collections::HashMap<usize, (f64, String)> =
@@ -1031,7 +1039,7 @@ fn build_pool_arrays(
             Some(k) => k,
             None => continue,
         };
-        let excluded = key_excl.contains(k.as_str());
+        let excluded = !phonebook && key_excl.contains(k.as_str());
         if excluded {
             continue;
         }
@@ -1938,7 +1946,7 @@ fn sengine(params: EngineParams) {
     let mut slim_rows: HashMap<String, Vec<usize>> = HashMap::new();
     let mut slim_pos: HashMap<String, usize> = HashMap::new();
     // E2-pool: cached library views, rebuilt when the split changes.
-    let mut pool_cache: Option<(String, Vec<usize>, Vec<String>, PoolArrays)> = None;
+    let mut pool_cache: Option<(String, Vec<usize>, Vec<String>, bool, PoolArrays)> = None;
     if let Some(dir) = params.store.clone() {
         let st = slim::load_slim(std::path::Path::new(&dir));
         let (rows, pos) = build_key_maps(&st);
@@ -2014,8 +2022,8 @@ fn sengine(params: EngineParams) {
                 None => PoolCheckReply { pool_check: None },
                 Some(st) => {
                     let same = match &pool_cache {
-                        Some((km, kq, kh, _))
-                            if *km == pc.mask && *kq == pc.qrows && *kh == pc.held =>
+                        Some((km, kq, kh, kpb, _))
+                            if *km == pc.mask && *kq == pc.qrows && *kh == pc.held && *kpb == pc.phonebook =>
                         {
                             true
                         }
@@ -2028,15 +2036,17 @@ fn sengine(params: EngineParams) {
                             &pc.mask,
                             &pc.qrows,
                             &pc.held,
+                            pc.phonebook,
                         );
                         pool_cache = Some((
                             pc.mask.clone(),
                             pc.qrows.clone(),
                             pc.held.clone(),
+                            pc.phonebook,
                             arr,
                         ));
                     }
-                    let arrays = &pool_cache.as_ref().expect("pool cache built").3;
+                    let arrays = &pool_cache.as_ref().expect("pool cache built").4;
                     // qnm None or empty window mirrors select_task's None.
                     let out = pc.qnm.and_then(|qnm| {
                         let (_, _, ck) = boundary::ppm_window(
@@ -2077,8 +2087,8 @@ fn sengine(params: EngineParams) {
                 None => SelectReply { select: None },
                 Some(st) => {
                     let same = match &pool_cache {
-                        Some((km, kq, kh, _))
-                            if *km == sc.mask && *kq == sc.qrows && *kh == sc.held =>
+                        Some((km, kq, kh, kpb, _))
+                            if *km == sc.mask && *kq == sc.qrows && *kh == sc.held && *kpb == sc.phonebook =>
                         {
                             true
                         }
@@ -2091,15 +2101,17 @@ fn sengine(params: EngineParams) {
                             &sc.mask,
                             &sc.qrows,
                             &sc.held,
+                            sc.phonebook,
                         );
                         pool_cache = Some((
                             sc.mask.clone(),
                             sc.qrows.clone(),
                             sc.held.clone(),
+                            sc.phonebook,
                             arr,
                         ));
                     }
-                    let arrays = &pool_cache.as_ref().expect("pool cache built").3;
+                    let arrays = &pool_cache.as_ref().expect("pool cache built").4;
                     // qnm None or empty window mirrors select_task's None.
                     let out = sc.qnm.and_then(|qnm| {
                         let (_, _, ck) = boundary::ppm_window(
