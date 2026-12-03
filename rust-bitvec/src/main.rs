@@ -75,10 +75,10 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 25] = [
+const VARIANTS: [&str; 28] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
-    "nrrf",
+    "nrrf", "ibncos", "ibnent", "ibn",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -1325,6 +1325,146 @@ fn ent_row(qmz: &[f64], qw: &[f64], smz: &[f64], sw: &[f64], tol: f64) -> f64 {
     match_dot(qmz, &qew, smz, &sew, 0.0, tol) / den
 }
 
+/// IBN (ibnmarzuk 2026, Apache-2.0, classical library search, no torch):
+/// precursor-windowed library + clean (floor 0.01, mz>0.5, prec+2, top-64,
+/// sqrt + L2) + modified-cosine (per-peak min direct/shift greedy best-match
+/// with used flags) + Li-et-al spectral-entropy similarity on the mixed
+/// spectrum + fused 0.55*cos+0.45*ent + RRF k=60 across query spectra per
+/// molecule + neutral-mass fill. Deps replaced: numpy/pandas -> Rust only.
+/// New channels here are STANDALONE (ranked, NOT fused into z/pure/cascade)
+/// so every existing variant stays bit-identical (lossless, additive).
+/// L2-normalize copies inside (clean stores sqrt unnormalized; ibn math
+/// needs sqrt+L2): cosine identical either way, entropy proportions exact.
+fn ibn_l2norm(xs: &[f64]) -> Vec<f64> {
+    let n: f64 = xs.iter().map(|x| x * x).sum();
+    let d = n.sqrt();
+    if !(d > 0.0) {
+        return xs.to_vec();
+    }
+    xs.iter().map(|x| x / d).collect()
+}
+
+fn ibn_greedy_dot(
+    mz_a: &[f64], int_a: &[f64], mz_b: &[f64], int_b: &[f64], shift: f64, tol: f64,
+) -> (f64, f64, f64) {
+    if mz_a.is_empty() || mz_b.is_empty() {
+        let na: f64 = int_a.iter().map(|x| x * x).sum();
+        let nb: f64 = int_b.iter().map(|x| x * x).sum();
+        return (0.0, na, nb);
+    }
+    let mut used = vec![false; mz_b.len()];
+    let mut dot = 0.0f64;
+    for (i, (&ma, &ia)) in mz_a.iter().zip(int_a.iter()).enumerate() {
+        let _ = i;
+        let mut best: Option<usize> = None;
+        let mut best_d = tol + 1.0;
+        for (j, &mb) in mz_b.iter().enumerate() {
+            if used[j] {
+                continue;
+            }
+            let d_direct = (ma - mb).abs();
+            let d_shift = (ma - mb - shift).abs();
+            let d = if d_direct <= d_shift { d_direct } else { d_shift };
+            if d <= tol && d < best_d {
+                best_d = d;
+                best = Some(j);
+            }
+        }
+        if let Some(j) = best {
+            used[j] = true;
+            dot += ia * int_b[j];
+        }
+    }
+    let na: f64 = int_a.iter().map(|x| x * x).sum();
+    let nb: f64 = int_b.iter().map(|x| x * x).sum();
+    (dot, na, nb)
+}
+
+fn ibn_modified_cosine(
+    qmz: &[f64], qw: &[f64], smz: &[f64], sw: &[f64],
+    qprec: f64, sprec: f64, tol: f64,
+) -> f64 {
+    if qmz.is_empty() || smz.is_empty() {
+        return 0.0;
+    }
+    let qa = ibn_l2norm(qw);
+    let sa = ibn_l2norm(sw);
+    let (dot, na, nb) = ibn_greedy_dot(qmz, &qa, smz, &sa, qprec - sprec, tol);
+    let den = (na * nb).sqrt();
+    if !(den > 0.0) {
+        return 0.0;
+    }
+    (dot / den).clamp(0.0, 1.0)
+}
+
+fn ibn_entropy(ints: &[f64]) -> f64 {
+    let s: f64 = ints.iter().sum();
+    if !(s > 0.0) {
+        return 0.0;
+    }
+    let mut e = 0.0f64;
+    for &x in ints {
+        if x > 0.0 {
+            let p = x / s;
+            e -= p * p.ln();
+        }
+    }
+    e
+}
+
+fn ibn_entropy_similarity(
+    qmz: &[f64], qw: &[f64], smz: &[f64], sw: &[f64], tol: f64,
+) -> f64 {
+    if qmz.is_empty() || smz.is_empty() {
+        return 0.0;
+    }
+    let qa: Vec<f64> = ibn_l2norm(qw).iter().map(|x| x.max(0.0)).collect();
+    let sa: Vec<f64> = ibn_l2norm(sw).iter().map(|x| x.max(0.0)).collect();
+    let mut used = vec![false; smz.len()];
+    let mut mixed: Vec<f64> = Vec::with_capacity(qa.len() + sa.len());
+    for (i, &ma) in qmz.iter().enumerate() {
+        let mut best: Option<usize> = None;
+        let mut best_d = tol + 1.0;
+        for (j, &mb) in smz.iter().enumerate() {
+            if used[j] {
+                continue;
+            }
+            let d = (ma - mb).abs();
+            if d <= tol && d < best_d {
+                best_d = d;
+                best = Some(j);
+            }
+        }
+        if let Some(j) = best {
+            used[j] = true;
+            mixed.push(qa[i] + sa[j]);
+        } else {
+            mixed.push(qa[i]);
+        }
+    }
+    for (j, &b) in sa.iter().enumerate() {
+        if !used[j] {
+            mixed.push(b);
+        }
+    }
+    let ea = ibn_entropy(&qa);
+    let eb = ibn_entropy(&sa);
+    let em = ibn_entropy(&mixed);
+    let den = ea + eb;
+    if !(den > 0.0) {
+        return 0.0;
+    }
+    (1.0 - (2.0 * em - ea - eb) / den).clamp(0.0, 1.0)
+}
+
+fn ibn_fused_score(
+    qmz: &[f64], qw: &[f64], smz: &[f64], sw: &[f64],
+    qprec: f64, sprec: f64, tol: f64,
+) -> f64 {
+    0.55 * ibn_modified_cosine(qmz, qw, smz, sw, qprec, sprec, tol)
+        + 0.45 * ibn_entropy_similarity(qmz, qw, smz, sw, tol)
+}
+
 /// S2 cleavage score for one candidate: explained-intensity fraction of the
 /// query's cleaned peaks by the candidate's ≤2-bond cleavage fragments.
 /// tol 0.02 Da (fragment side). No frags / no peaks -> 0.0 (no evidence).
@@ -1500,6 +1640,9 @@ fn fuse_rank(
     let ent = col("ent"); // standalone (R2 entropy-weighted cosine): ranked, NOT fused yet
     let gate = col("gate"); // standalone (R2 diagnostic-loss gate): ranked, NOT fused yet
     let cleav = col("cleav"); // S2 MetFrag-lite cleavage, computed
+    let ibncos = col("ibncos"); // IBN modified-cosine (greedy shift-min), standalone
+    let ibnent = col("ibnent"); // IBN Li-et-al entropy similarity, standalone
+    let ibn = col("ibn"); // IBN fused 0.55*cos+0.45*ent, standalone
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
     let lgbmb = col("lgbmb");
@@ -1632,6 +1775,9 @@ fn fuse_rank(
         ("ent", ent),
         ("gate", gate),
         ("nrrf", &nrrf),
+        ("ibncos", ibncos),
+        ("ibnent", ibnent),
+        ("ibn", ibn),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -2304,10 +2450,16 @@ fn sengine(params: EngineParams) {
                 let mut vlibce = Vec::with_capacity(cands.len());
                 let mut vent = Vec::with_capacity(cands.len());
                 let mut vgate = Vec::with_capacity(cands.len());
+                let mut vibncos = Vec::with_capacity(cands.len());
+                let mut vibnent = Vec::with_capacity(cands.len());
+                let mut vibn = Vec::with_capacity(cands.len());
                 for c in &cands {
                     let mut lib = 0.0;
                     let mut stein = 0.0;
                     let mut ent = 0.0;
+                    let mut ibncos = 0.0;
+                    let mut ibnent = 0.0;
+                    let mut ibn = 0.0;
                     for s in &c.specs {
                         let v = cosine_row(&qc, s, TOL);
                         if v > lib {
@@ -2366,6 +2518,18 @@ fn sengine(params: EngineParams) {
                         if en > ent {
                             ent = en;
                         }
+                        let ic = ibn_modified_cosine(&qc.mz, &qc.w, &s.mz, &s.w, qc.prec, s.prec, TOL);
+                        if ic > ibncos {
+                            ibncos = ic;
+                        }
+                        let ie = ibn_entropy_similarity(&qc.mz, &qc.w, &s.mz, &s.w, TOL);
+                        if ie > ibnent {
+                            ibnent = ie;
+                        }
+                        let ib = ibn_fused_score(&qc.mz, &qc.w, &s.mz, &s.w, qc.prec, s.prec, TOL);
+                        if ib > ibn {
+                            ibn = ib;
+                        }
                     }
                     vlib.push(lib);
                     vanalog.push(analog);
@@ -2377,6 +2541,9 @@ fn sengine(params: EngineParams) {
                     vlibce.push(libce);
                     vent.push(ent);
                     vgate.push(gate_frac(&qc.mz, qc.prec, c.formula.as_ref()));
+                    vibncos.push(ibncos);
+                    vibnent.push(ibnent);
+                    vibn.push(ibn);
                 }
                 let mut cols: HashMap<String, Vec<f64>> = HashMap::with_capacity(VARIANTS.len() * 2);
                 cols.insert("lib".to_string(), vlib);
@@ -2389,6 +2556,9 @@ fn sengine(params: EngineParams) {
                 cols.insert("libce".to_string(), vlibce);
                 cols.insert("ent".to_string(), vent);
                 cols.insert("gate".to_string(), vgate.clone()); // cloned: COMPUTED block below reuses vgate
+                cols.insert("ibncos".to_string(), vibncos);
+                cols.insert("ibnent".to_string(), vibnent);
+                cols.insert("ibn".to_string(), vibn);
                 // S2 cleavage + Q6 entw + hand-set stumps (computed, additive).
                 // fp LIVE when weights are loaded (trained MLP), else zeros.
                 let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
@@ -2652,10 +2822,16 @@ fn sengine(params: EngineParams) {
         let mut vlibce: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vent: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vgate: Vec<f64> = Vec::with_capacity(cands.len());
+        let mut vibncos: Vec<f64> = Vec::with_capacity(cands.len());
+        let mut vibnent: Vec<f64> = Vec::with_capacity(cands.len());
+        let mut vibn: Vec<f64> = Vec::with_capacity(cands.len());
         for c in &cands {
             let mut lib = 0.0;
             let mut stein = 0.0;
             let mut ent = 0.0;
+            let mut ibncos = 0.0;
+            let mut ibnent = 0.0;
+            let mut ibn = 0.0;
             for s in &c.specs {
                 let v = cosine_row(&qc, s, TOL);
                 if v > lib {
@@ -2716,6 +2892,18 @@ fn sengine(params: EngineParams) {
                 if en > ent {
                     ent = en;
                 }
+                let ic = ibn_modified_cosine(&qc.mz, &qc.w, &s.mz, &s.w, qc.prec, s.prec, TOL);
+                if ic > ibncos {
+                    ibncos = ic;
+                }
+                let ie = ibn_entropy_similarity(&qc.mz, &qc.w, &s.mz, &s.w, TOL);
+                if ie > ibnent {
+                    ibnent = ie;
+                }
+                let ib = ibn_fused_score(&qc.mz, &qc.w, &s.mz, &s.w, qc.prec, s.prec, TOL);
+                if ib > ibn {
+                    ibn = ib;
+                }
             }
             vlib.push(lib);
             vanalog.push(analog);
@@ -2727,6 +2915,9 @@ fn sengine(params: EngineParams) {
             vlibce.push(libce);
             vent.push(ent);
             vgate.push(gate_frac(&qc.mz, qc.prec, c.formula.as_ref()));
+            vibncos.push(ibncos);
+            vibnent.push(ibnent);
+            vibn.push(ibn);
         }
         let mut cols: HashMap<String, Vec<f64>> = HashMap::with_capacity(VARIANTS.len() * 2);
         cols.insert("lib".to_string(), vlib);
@@ -2739,6 +2930,9 @@ fn sengine(params: EngineParams) {
         cols.insert("libce".to_string(), vlibce);
         cols.insert("ent".to_string(), vent);
         cols.insert("gate".to_string(), vgate.clone()); // cloned: COMPUTED block below reuses vgate
+        cols.insert("ibncos".to_string(), vibncos);
+        cols.insert("ibnent".to_string(), vibnent);
+        cols.insert("ibn".to_string(), vibn);
         // S2 cleavage + Q6 entw + hand-set stumps (computed, additive).
         // fp LIVE when weights are loaded (trained MLP), else zeros.
         // WIN-FIRST Phase 1: trained fp prediction for this query.
@@ -3524,8 +3718,31 @@ mod engine_tests {
 
     #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 25);
+        assert_eq!(VARIANTS.len(), 28);
         assert!(VARIANTS.contains(&"nrrf"));
+        assert!(VARIANTS.contains(&"ibn"));
+        assert!(VARIANTS.contains(&"ibncos"));
+        assert!(VARIANTS.contains(&"ibnent"));
+    }
+
+    #[test]
+    fn ibn_channels_self_and_shift() {
+        // ibnmarzuk port: self-match is 1.0 on every ibn channel; the
+        // precursor-shifted pair still matches (direct-vs-shift min).
+        // failure messages carry first-diff values, never bare asserts.
+        let mz = vec![70.0, 100.0, 150.0];
+        let w = vec![0.2, 1.0, 0.5];
+        let c = ibn_modified_cosine(&mz, &w, &mz, &w, 200.0, 200.0, 0.02);
+        assert!((c - 1.0).abs() < 1e-9, "ibncos self got={} exp=1.0", c);
+        let e = ibn_entropy_similarity(&mz, &w, &mz, &w, 0.02);
+        assert!((e - 1.0).abs() < 1e-9, "ibnent self got={} exp=1.0", e);
+        let f = ibn_fused_score(&mz, &w, &mz, &w, 200.0, 200.0, 0.02);
+        assert!((f - 1.0).abs() < 1e-9, "ibn fused self got={} exp=1.0", f);
+        let mz_b: Vec<f64> = mz.iter().map(|x| x + 17.0).collect();
+        let cs = ibn_modified_cosine(&mz, &w, &mz_b, &w, 200.0, 217.0, 0.05);
+        assert!(cs > 0.9, "ibncos shifted got={} exp>0.9", cs);
+        assert_eq!(ibn_modified_cosine(&[], &[], &mz, &w, 200.0, 200.0, 0.02), 0.0);
+        assert_eq!(ibn_entropy_similarity(&mz, &w, &[], &[], 0.02), 0.0);
     }
 
     #[test]

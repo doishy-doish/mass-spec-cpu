@@ -31,6 +31,7 @@ from . import nstub as NST
 from . import nh
 
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
+            "ibncos", "ibnent", "ibn",
             "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "nrrf"]
 
 # CONSENSUS (parallel poll, 2026-11-25, weighted 2026-12-02): weighted RRF

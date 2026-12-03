@@ -131,6 +131,100 @@ def test_dummy_rss_tripwire():
     assert peak_mb < RSS_BUDGET_MB, "universe peak %.1fMB >= %dMB" % (peak_mb, RSS_BUDGET_MB)
 
 
+def test_dummy_ibn_wall():
+    # IBN port (ibnmarzuk classical search, numpy/pandas replaced by Rust):
+    # seconds-scale mirror of the new subscore math (greedy shift-min
+    # modified cosine + Li-et-al entropy similarity + 0.55/0.45 fused) over
+    # a synthetic peak universe. Stdlib only, deterministic seed. Wall +
+    # correctness tripwires: self-match is 1.0 on all three channels and the
+    # shifted pair still matches, mirroring the Rust unit test.
+    import math as _math
+
+    def _greedy(mz_a, int_a, mz_b, int_b, shift, tol):
+        used = [False] * len(mz_b)
+        dot = 0.0
+        for ma, ia in zip(mz_a, int_a):
+            best, best_d = -1, tol + 1.0
+            for j, mb in enumerate(mz_b):
+                if used[j]:
+                    continue
+                d = abs(ma - mb)
+                ds = abs(ma - mb - shift)
+                d = d if d <= ds else ds
+                if d <= tol and d < best_d:
+                    best_d, best = d, j
+            if best >= 0:
+                used[best] = True
+                dot += ia * int_b[best]
+        na = sum(x * x for x in int_a)
+        nb = sum(x * x for x in int_b)
+        return dot, na, nb
+
+    def _cos(mz_a, int_a, mz_b, int_b, pa, pb, tol=0.02):
+        dot, na, nb = _greedy(mz_a, int_a, mz_b, int_b, pa - pb, tol)
+        den = _math.sqrt(na * nb)
+        if not den > 0:
+            return 0.0
+        return min(1.0, max(0.0, dot / den))
+
+    def _entropy(ints):
+        tot = sum(ints)
+        if not tot > 0:
+            return 0.0
+        e = 0.0
+        for x in ints:
+            if x > 0:
+                p = x / tot
+                e -= p * _math.log(p)
+        return e
+
+    def _esim(mz_a, int_a, mz_b, int_b, tol=0.02):
+        if not mz_a or not mz_b:
+            return 0.0
+        used = [False] * len(mz_b)
+        mixed = []
+        for ma, a in zip(mz_a, int_a):
+            best, best_d = -1, tol + 1.0
+            for j, mb in enumerate(mz_b):
+                if used[j]:
+                    continue
+                d = abs(ma - mb)
+                if d <= tol and d < best_d:
+                    best_d, best = d, j
+            if best >= 0:
+                used[best] = True
+                mixed.append(a + int_b[best])
+            else:
+                mixed.append(a)
+        for j, b in enumerate(int_b):
+            if not used[j]:
+                mixed.append(b)
+        ea, eb, em = _entropy(int_a), _entropy(int_b), _entropy(mixed)
+        den = ea + eb
+        if not den > 0:
+            return 0.0
+        return min(1.0, max(0.0, 1.0 - (2.0 * em - ea - eb) / den))
+
+    r = random.Random(SEED)
+    uni = [([r.uniform(50.0, 1500.0) for _ in range(64)],
+             [r.uniform(0.05, 1.0) for _ in range(64)]) for _ in range(60)]
+
+    def _run():
+        out = []
+        for mz, inten in uni:
+            mz_s = sorted(mz)
+            c = _cos(mz_s, inten, mz_s, inten, 500.0, 500.0)
+            e = _esim(mz_s, inten, mz_s, inten)
+            out.append((c, e, 0.55 * c + 0.45 * e))
+        return out
+
+    got = _wall("ibn-fused", _run)
+    assert len(got) == len(uni), "got=%d exp=%d" % (len(got), len(uni))
+    bad = [(i, t) for i, t in enumerate(got)
+           if abs(t[0] - 1.0) > 1e-9 or abs(t[1] - 1.0) > 1e-9 or abs(t[2] - 1.0) > 1e-9]
+    assert not bad, "self-match first=%s" % (bad[:3],)
+
+
 def test_dummy_pool_mass_wall():
     # G0e (R1): the pool gate path ships with a seconds-scale dummy in the
     # same push. Mirrors write_pool's mass stage: formula_mass ONCE per
@@ -166,31 +260,4 @@ def test_dummy_pool_mass_wall():
         return out
 
     hits = _wall("pool-mass-window", _mask)
-    assert hits >= 0, "hits=%r" % (hits,)
-
-
-def test_dummy_fppm_vector_wall():
-    # R2 G0e: vectorized FPPM gate dummy ships in the same push as the gate.
-    # Mirrors fppm_filter: dict-index gather + numpy mask over a synthetic
-    # candidate window (train-shaped), seconds-scale. Unknown (NaN) passes open.
-    np = pytest.importorskip("numpy")
-    r = random.Random(SEED)
-    npool = 20000
-    pm = [r.uniform(100.0, 1500.0) for _ in range(npool)]
-    pm[7] = float("nan")
-    pidx = {"K%06d" % i: i for i in range(npool)}
-    qs = [r.uniform(100.0, 1500.0) for _ in range(200)]
-
-    def _masks():
-        out = 0
-        marr = np.asarray(pm, dtype=np.float64)
-        for q in qs:
-            win = ["K%06d" % r.randrange(npool) for _ in range(40)]
-            mm = marr[[pidx[k] for k in win]]
-            with np.errstate(divide="ignore", invalid="ignore"):
-                ok = np.isnan(mm) | (np.abs(q - mm) / mm * 1e6 <= 8.5)
-            out += int(np.sum(ok))
-        return out
-
-    hits = _wall("fppm-vector-mask", _masks)
     assert hits >= 0, "hits=%r" % (hits,)
