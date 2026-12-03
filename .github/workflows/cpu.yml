@@ -152,14 +152,15 @@ jobs:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ (inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim')) }}
+        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' }}
         id: datacache
         uses: actions/cache@v6
         with:
           path: data
           key: casmi26-data-v1
       - name: download competition data
-        if: ${{ (inputs.task == 'validate' || inputs.task == 'predict') && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true' }}
+        id: datadl
+        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap') && steps.datacache.outputs.cache-hit != 'true') }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -170,6 +171,12 @@ jobs:
           kaggle competitions download -c enveda-CASMI26-molecule-id-mass-spectra -p data
           unzip -o data/*.zip -d data
           ls -la data/
+      - name: save data cache (train parquet refresh; key shared with restore)
+        if: ${{ steps.datadl.outcome == 'success' }}
+        uses: actions/cache@v6
+        with:
+          path: data/train.parquet
+          key: casmi26-data-v1
       - run: pip install -q pytest && python -m pytest -q tests/
         if: ${{ inputs.task == 'gates' }}
         env:
