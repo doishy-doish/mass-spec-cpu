@@ -1,0 +1,10 @@
+{
+  "keys": 645243,
+  "codec": "f64le+zstd3",
+  "files": {
+    "pool_keys.json": "70ba5fbe602c37b9072d87abe9669451ced57684818f133135b224f8de7f5bb3",
+    "pool_smiles.json": "986f4c0a0c5d4f57d570a77dd791fa2e1ff91ecaf899f79da900c7d8e72fb2de",
+    "pool_formula.f64.zst": "7b50b999f0bfaacf2f1535604bbceea77f817fb0ae5e36432c9b2e80f4146747"
+  },
+  "note": "R1 pool table: train-first key universe + first smiles + monoisotopic mass (NaN = unknown). No scoring use (R2)."
+}
