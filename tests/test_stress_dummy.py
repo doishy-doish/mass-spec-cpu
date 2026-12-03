@@ -167,3 +167,30 @@ def test_dummy_pool_mass_wall():
 
     hits = _wall("pool-mass-window", _mask)
     assert hits >= 0, "hits=%r" % (hits,)
+
+
+def test_dummy_fppm_vector_wall():
+    # R2 G0e: vectorized FPPM gate dummy ships in the same push as the gate.
+    # Mirrors fppm_filter: dict-index gather + numpy mask over a synthetic
+    # candidate window (train-shaped), seconds-scale. Unknown (NaN) passes open.
+    np = pytest.importorskip("numpy")
+    r = random.Random(SEED)
+    npool = 20000
+    pm = [r.uniform(100.0, 1500.0) for _ in range(npool)]
+    pm[7] = float("nan")
+    pidx = {"K%06d" % i: i for i in range(npool)}
+    qs = [r.uniform(100.0, 1500.0) for _ in range(200)]
+
+    def _masks():
+        out = 0
+        marr = np.asarray(pm, dtype=np.float64)
+        for q in qs:
+            win = ["K%06d" % r.randrange(npool) for _ in range(40)]
+            mm = marr[[pidx[k] for k in win]]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                ok = np.isnan(mm) | (np.abs(q - mm) / mm * 1e6 <= 8.5)
+            out += int(np.sum(ok))
+        return out
+
+    hits = _wall("fppm-vector-mask", _masks)
+    assert hits >= 0, "hits=%r" % (hits,)
