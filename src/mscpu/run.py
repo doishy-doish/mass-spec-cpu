@@ -63,6 +63,34 @@ def consensus_list(ranked_by_variant):
             sc[k] = sc.get(k, 0.0) + w / (60.0 + (i + 1))
     return sorted(sc, key=lambda k: -sc[k])[:25]
 
+
+def oracle_aggregates(z_ranks, pool_hits, recall_hits):
+    """ORACLE staged-truth aggregates over per-query z truth ranks.
+
+    z_ranks: 1-indexed full-order positions (0 = absent/unranked).
+    MRR@All = mean(1/rank) uncapped; MRR@25 = mean(1/rank if rank<=25 else 0).
+    median_rank = median over positive ranks (None if none ranked).
+    Pure, testable.
+    """
+    n = len(z_ranks) if z_ranks else 0
+    if not n:
+        return {"on": True, "n": 0, "mrr_all": 0.0, "mrr25": 0.0,
+                "median_rank": None, "frac_absent": 1.0,
+                "pool_hit": 0.0, "recall1500": 0.0}
+    mrr_all = sum((1.0 / r for r in z_ranks if r and r > 0), 0.0) / n
+    mrr25 = sum((1.0 / r for r in z_ranks if r and 0 < r <= 25), 0.0) / n
+    pos = sorted(r for r in z_ranks if r and r > 0)
+    if pos:
+        mid = len(pos) // 2
+        median_rank = float(pos[mid]) if len(pos) % 2 else (pos[mid - 1] + pos[mid]) / 2.0
+    else:
+        median_rank = None
+    return {"on": True, "n": int(n), "mrr_all": float(mrr_all), "mrr25": float(mrr25),
+            "median_rank": median_rank,
+            "frac_absent": float((n - len(pos)) / n),
+            "pool_hit": float(sum(pool_hits) / n) if pool_hits else 0.0,
+            "recall1500": float(sum(recall_hits) / n) if recall_hits else 0.0}
+
 # BET-EVOLVE genome defaults (replication queue #3): neutral = legacy behavior
 # bit-identically (wl/wa/wf/rl/ra/rf = 1.0, casc_z = 3.0, rout_* = legacy gates).
 # The canary fits these on class2 n=50 (never class3); knobs ride --flags below
@@ -460,7 +488,7 @@ def stream_preload(engine, chunks) -> int:
 
 
 def build_engine_query(qrec: dict, cand_keys, pool_keys,
-                       qi: int, qnm=None) -> dict:
+                       qi: int, qnm=None, oracle_truth=None) -> dict:
     """Pure builder for one sengine query, protocol v2 (no binary, testable).
 
     Keys only â the engine owns the prepared library table from preload.
@@ -478,10 +506,11 @@ def build_engine_query(qrec: dict, cand_keys, pool_keys,
     return {"q": {"mzs": qm, "ints": qi_, "prec": float(qrec["prec"]), "ce": ce},
             "cand_keys": [str(k) for k in cand_keys],
             "pool_keys": [str(k) for k in pool_keys], "qi": int(qi),
-            "qnm": (None if qnm is None else float(qnm))}
+            "qnm": (None if qnm is None else float(qnm)),
+            "oracle_truth": (None if oracle_truth is None else str(oracle_truth))}
 
 
-def build_engine_query_erun(qi: int, cand_keys, pool_keys, qnm=None) -> dict:
+def build_engine_query_erun(qi: int, cand_keys, pool_keys, qnm=None, oracle_truth=None) -> dict:
     """Pure builder for one E1 sengine query: row-ref + keys, zero spectra.
 
     The engine resolves the query spectrum (slim row qi) and every cand/pool
@@ -492,7 +521,8 @@ def build_engine_query_erun(qi: int, cand_keys, pool_keys, qnm=None) -> dict:
     return {"qrow": int(qi),
             "cand_keys": [str(k) for k in cand_keys],
             "pool_keys": [str(k) for k in pool_keys], "qi": int(qi),
-            "qnm": (None if qnm is None else float(qnm))}
+            "qnm": (None if qnm is None else float(qnm)),
+            "oracle_truth": (None if oracle_truth is None else str(oracle_truth))}
 
 
 def build_engine_mol_query(qrecs: list, cand_keys, pool_keys,
@@ -873,21 +903,36 @@ def score_one(sel, engine):
     """
     qpos, qi, total, cand_keys, pool_keys, prec_q, tsel = sel
     V_ = _SE["variants"]
+    _otruth = None
+    if _SE.get("oracle"):
+        try:
+            _otruth = str((_SE.get("qkey") or {}).get(int(qi), "")) or None
+        except Exception:
+            _otruth = None
     if _SE.get("erun"):
         # E1: row-ref + keys only â the engine owns the spectra.
         qmsg = build_engine_query_erun(qi, cand_keys, pool_keys,
-                                       _SE["qnm"].get(qi))
+                                       _SE["qnm"].get(qi), _otruth)
     else:
         qrec = {"mzs": _SE["qmzs"][qi], "ints": _SE["qints"][qi], "prec": prec_q,
                 "ce": (_SE.get("qce") or {}).get(qi)}
         qmsg = build_engine_query(qrec, cand_keys, pool_keys, qi,
-                                  _SE["qnm"].get(qi))
+                                  _SE["qnm"].get(qi), _otruth)
     try:
         out = engine.query(qmsg)
     except Exception as e:
         print("sengine failed on q=" + str(qi) + " (" + str(e)[:120] + "), skipping", flush=True)
         return None
     truth = str(_SE["qkey"][qi])
+    # ORACLE: stash per-variant full-order truth ranks (engine-echoed,
+    # measure-only). Keyed by int qi; missing/odd shapes stay absent.
+    try:
+        if _SE.get("oracle"):
+            _or = out.get("oracle_rank")
+            if isinstance(_or, dict) and _or:
+                _SE.setdefault("oracle_ranks", {})[int(qi)] = {str(_k): int(_v) for _k, _v in _or.items()}
+    except Exception:
+        pass
     row, ranked_z, swap = assemble_row(out, truth, qi, V_)
     # LGBM pairs: one compact record per query (keys + labels + channel
     # score lists in cand_keys order). TTA multi-attempt path has no cols
@@ -1014,6 +1059,8 @@ def main() -> None:
         a.e2pool = 1
     if "r3sel" in (a.out_suffix or ""):
         a.r3sel = 1  # R3: engine rebuilds full selection; exact parity expected, scoring stays Python's
+    if "oracle" in str(a.out_suffix or "").lower():
+        a.oracle = 1  # ORACLE staged-truth grading: held truths preload metadata-only + engine echoes truth rank (class2-only)
     if "noslim" in (a.out_suffix or ""):
         a.slim_dir = "none"  # force parquet path (sub-arm reference runs; M1259)
     if "-dump" in (a.out_suffix or ""):
@@ -1315,10 +1362,25 @@ def main() -> None:
     # M1266: sub stages NO metadata â novelty contract (truth undiscoverable);
     # metadata truth is mass-rankable, which broke the class3 mrr==0 gate.
     _erun_slim = bool(a.erun and S is not None)
+    _oracle = bool(getattr(a, "oracle", 0))
     if _t2 and a.mask == "class2":
         if _erun_slim:
             raise SystemExit("true-class2 (-t2) refused on erun+slim (metadata-only staging owed) â erun=0 or parquet path")
         V.with_metadata_keys(lib_by_key, _held)
+    # ORACLE staged-truth (class2-only): held truths preload as metadata-only
+    # candidates (specs=[], neutral+SMILES kept) - same mechanism as -t2, plus
+    # the engine echoes each query truth rank in the full fused order.
+    # Ghost game untouched: tin counts spectra only (metadata [] is falsy),
+    # neutral/analog windows are unchanged (staging adds spectra nowhere).
+    if _oracle:
+        if a.mask != "class2":
+            raise SystemExit("ORACLE-MISUSE: oracle is class2-only (mask=" + str(a.mask) + ")")
+        if _t2 or _pb:
+            raise SystemExit("ORACLE-MISUSE: oracle stages held truths itself; -t2/-pb are exclusive with it")
+        if _erun_slim:
+            raise SystemExit("oracle refused on erun+slim (metadata-only staging owed, same as -t2) - add noslim to the suffix")
+        V.with_metadata_keys(lib_by_key, _held)
+    _SE["oracle"] = _oracle
     # G-FLIP (M1354): sub rides erun+slim as keys-only+qrow (no bulk spectra, no preload chunks).
     # Sub stages NO metadata (M1266) so the staging refusal never applied to it; t2 refusal above stands.
     # SNAKE-DRAFT: balance shards by ppm pool size (slowest shard = fleet wall)
@@ -1643,11 +1705,14 @@ def main() -> None:
     # key-only per-query messages. Streamed chunk-by-chunk (M207).
     print("preload build union=" + str(len(union)) + " lib_keys=" + str(len(lib_by_key)), flush=True)
     _SE["erun"] = bool(a.erun and S is not None)
+    # ORACLE keeps the own key: it is the staged truth (metadata-only, no
+    # spectra, so ghost lib/analog cannot score it - mass/cleav/fp rank it).
     _SE["ownkey_strip"] = bool(a.mask == "class2" and not _pb and not _t2
+                               and not _oracle
                                and str(getattr(a, "arm", "blind") or "blind") == "blind")
     print("ownkey-strip=" + str(_SE["ownkey_strip"]), flush=True)
     global _ENGINE_REF
-    _held_send = [str(k) for k in _held] if (_t2 or str(getattr(a, "arm", "blind") or "blind") == "sub") else []
+    _held_send = [str(k) for k in _held] if (_t2 or _oracle or str(getattr(a, "arm", "blind") or "blind") == "sub") else []
     engine = _Engine(a.rust_bin, a.qpeak, a.qloss, fusion,
                      store=(a.slim_dir if _SE["erun"] else None),
                      held=_held_send)
@@ -1790,6 +1855,20 @@ def main() -> None:
             _e2n += 1
         selected = _e2sel
         print("e2pool substituted engine lists n=" + str(_e2n) + "/" + str(len(_e2sel)), flush=True)
+    # ORACLE refusals: post-hoc fusions/fixups would desync the echoed truth
+    # rank from the fused-score order it claims. Refuse rather than unsync.
+    # (SWORD/FPPM/inst-bonus stay allowed: they shape the sent lists, and the
+    # rank is measured within exactly those lists.)
+    if _oracle and getattr(a, "tta", 0):
+        raise SystemExit("ORACLE-MISUSE: oracle + tta refused (attempt-fusion reorders post-hoc)")
+    if _oracle and getattr(a, "mol_rrf", 0):
+        raise SystemExit("ORACLE-MISUSE: oracle + mol-rrf refused (group fusion reorders post-hoc)")
+    if _oracle and getattr(a, "mass_replace", 0):
+        raise SystemExit("ORACLE-MISUSE: oracle + mass-replace refused (engine rank-1 fixup desyncs truth rank)")
+    if _oracle and getattr(a, "loss_gate", 0):
+        raise SystemExit("ORACLE-MISUSE: oracle + loss-gate refused (engine partition desyncs truth rank)")
+    if _oracle and (getattr(a, "pool_check", 0) or getattr(a, "e2pool", 0) or getattr(a, "r3sel", 0)):
+        raise SystemExit("ORACLE-MISUSE: oracle + poolcheck/e2pool/r3sel refused (mirrors need the slim store; oracle needs parquet)")
     # R3 select parity: engine rebuilds the FULL pre-sword selection
     # (neutral window + FPPM gate over pool tables + analog pool); exact
     # match expected (1.0000). Scoring stays Python's (no substitution).
@@ -2085,6 +2164,14 @@ def main() -> None:
                 _sel_by_qi[int(_s[1])] = (list(_s[3]) + list(_s[4]))
     except Exception:
         _sel_by_qi = {}
+    # ORACLE pool-only windows (Recall@1500 = truth in pool_keys).
+    _pool_by_qi: dict = {}
+    try:
+        for _s in selected:
+            if _s is not None and len(_s) > 4:
+                _pool_by_qi[int(_s[1])] = list(_s[4])
+    except Exception:
+        _pool_by_qi = {}
     _shuf_rng = np.random.default_rng(20261124)
     _tq_s_top1 = _tq_s_best = 0.0
     _tq_s_n = 0
@@ -2119,6 +2206,42 @@ def main() -> None:
                         _tq_s_n += 1
         except Exception:
             continue
+    # ORACLE staged-truth aggregates (measure-only; ghost game untouched).
+    # Per query: z-truth rank (1-indexed full-order, 0 = absent), pool_hit
+    # (truth in cand+pool windows), recall1500 (truth in pool window).
+    # real_pool_hit echoes pool_hit: staging adds spectra nowhere, so the
+    # unstaged ghost windows are identical by construction (same lists).
+    _or_agg = {"on": bool(_oracle), "n": 0, "mrr_all": 0.0, "mrr25": 0.0,
+               "median_rank": None, "frac_absent": 1.0,
+               "pool_hit": 0.0, "recall1500": 0.0, "real_pool_hit": 0.0}
+    _or_perq = {}
+    if _oracle:
+        _or_map = _SE.get("oracle_ranks") or {}
+        _zranks, _ph, _rc = [], [], []
+        for _qi in qidx:
+            _tkey = str((_SE.get("qkey") or {}).get(int(_qi), ""))
+            _qr = _or_map.get(int(_qi)) or {}
+            try:
+                _z = int(_qr.get("z", 0) or 0)
+            except Exception:
+                _z = 0
+            _zranks.append(_z)
+            try:
+                _or_perq[str(int(_qi))] = {str(_k): int(_v) for _k, _v in _qr.items()}
+            except Exception:
+                _or_perq[str(int(_qi))] = {}
+            _candpool = [str(_k) for _k in (_sel_by_qi.get(int(_qi)) or [])]
+            _poolonly = [str(_k) for _k in (_pool_by_qi.get(int(_qi)) or [])]
+            _ph.append(1.0 if _tkey and _tkey in _candpool else 0.0)
+            _rc.append(1.0 if _tkey and _tkey in _poolonly else 0.0)
+        _or_agg.update(oracle_aggregates(_zranks, _ph, _rc))
+        _or_agg["real_pool_hit"] = float(_or_agg.get("pool_hit", 0.0))
+        print("ORACLE n=" + str(_or_agg.get("n")) + " pool_hit=" + ("%.4f" % _or_agg.get("pool_hit", 0.0))
+              + " recall1500=" + ("%.4f" % _or_agg.get("recall1500", 0.0))
+              + " mrr_all=" + ("%.4f" % _or_agg.get("mrr_all", 0.0))
+              + " mrr25=" + ("%.4f" % _or_agg.get("mrr25", 0.0))
+              + " med_rank=" + str(_or_agg.get("median_rank"))
+              + " absent=" + ("%.3f" % _or_agg.get("frac_absent", 1.0)), flush=True)
     out = {"mask": a.mask, "engine": "rust", "shard": a.shard, "shards": a.shards, "n": len(rrs["z"]), "mrr": _avg(rrs["z"]),
            "mrr_lib": _avg(rrs["lib"]), "mrr_analog": _avg(rrs["analog"]),
            "mrr_frag": _avg(rrs["frag"]), "mrr_rrf": _avg(rrs["rrf"]),
@@ -2159,6 +2282,16 @@ def main() -> None:
             "pool_parity_n": int(_pc_n), "pool_parity_nulls": int(_pc_null),
             "select_parity_hit": int(_sl_hit), "select_parity_n": int(_sl_n), "select_parity_nulls": int(_sl_null),
             "select_parity_detail": _sl_det,
+            "oracle": bool(_oracle),
+            "oracle_ranks": _or_perq,
+            "oracle_mrr_all": float(_or_agg.get("mrr_all", 0.0)),
+            "oracle_mrr25": float(_or_agg.get("mrr25", 0.0)),
+            "oracle_median_rank": _or_agg.get("median_rank"),
+            "oracle_frac_absent": float(_or_agg.get("frac_absent", 1.0)),
+            "oracle_pool_hit": float(_or_agg.get("pool_hit", 0.0)),
+            "oracle_recall1500": float(_or_agg.get("recall1500", 0.0)),
+            "oracle_real_pool_hit": float(_or_agg.get("real_pool_hit", 0.0)),
+            "oracle_n": int(_or_agg.get("n", 0)),
             "keys_total": _ncand + _npool, "n_truths": len(_truths),
             "hit1": _avg([r == 1.0 for r in rrs["z"]]),
             "hit25": _avg([r > 0 for r in rrs["z"]]),

@@ -823,6 +823,13 @@ struct EngineIn {
     /// Python sends one per selected query; the engine rebuilds the neutral
     /// window + analog pool from its slim store and returns both lists.
     /// qrows (class2/cross) or held keys (class3) define the library split.
+    /// ORACLE staged-truth: this query's truth key. When present, the engine
+    /// echoes the key's 1-indexed position in each variant's FULL fused-score
+    /// order (0 = absent/unranked) as oracle_rank. Measure-only: never
+    /// reorders, never filters (post-fixups apply to top-25 lists only, so
+    /// oracle runs refuse mass-replace/lossgate).
+    #[serde(default)]
+    oracle_truth: Option<String>,
     #[serde(default)]
     pool_check: Option<PoolCheck>,
     /// R3 select parity: engine rebuilds the FULL select_task output
@@ -901,6 +908,11 @@ struct EngineReply {
     /// by this order instead of length-guessing). Dump-only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     score_keys: Option<Vec<String>>,
+    /// ORACLE staged-truth rank echo (variant -> 1-indexed full-order rank,
+    /// 0 = absent/unranked). Present only when the query carried oracle_truth;
+    /// skipped otherwise, so legacy JSON is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    oracle_rank: Option<HashMap<String, u64>>,
     /// per-query stage timings ms (measure-first: worker stderr is DEVNULLed
     /// by the launcher, so timings ride home in the reply and land in logs
     /// via the Python heartbeat line). 8 stages: parse,qprep,cands,pool,
@@ -1464,7 +1476,8 @@ fn fuse_rank(
     keys: &[String],
     cols: &HashMap<String, Vec<f64>>,
     fw: &EngineParams,
-) -> HashMap<String, Vec<String>> {
+    oracle_truth: Option<&str>,
+) -> (HashMap<String, Vec<String>>, Option<HashMap<String, u64>>) {
     // LIB-RESTORED 2026-11-24 (user: money first): spectral-recall channels
     // back as evidence. Validation keeps the STRIP key-exclusion (held truths
     // never enter pools, so lib can't leak there); on the hidden test the
@@ -1620,23 +1633,40 @@ fn fuse_rank(
         ("gate", gate),
         ("nrrf", &nrrf),
     ];
+    // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
+    let oracle_idx: Option<usize> =
+        oracle_truth.and_then(|t| keys.iter().position(|k| k == t));
+    let mut oracle_ranks: Option<HashMap<String, u64>> =
+        oracle_idx.map(|_| HashMap::new());
     for (name, vals) in named {
-        let kv: Vec<String> = order_desc(vals)
-            .into_iter()
+        let full: Vec<usize> = order_desc(vals);
+        let kv: Vec<String> = full
+            .iter()
             .take(TOP_K_OUT)
-            .map(|i| keys[i].clone())
+            .map(|&i| keys[i].clone())
             .collect();
+        // Full-order truth position BEFORE the top-25 cut (0 = absent). The
+        // top-25 kv lists are byte-identical with oracle_truth=None.
+        if let (Some(om), Some(ti)) = (oracle_ranks.as_mut(), oracle_idx) {
+            let r = full.iter().position(|&i| i == ti).map(|p| (p + 1) as u64).unwrap_or(0);
+            om.insert(name.to_string(), r);
+        }
         out.insert(name.to_string(), kv);
     }
     // fp: fused IFF weights are loaded (trained MLP); otherwise quarantined
     // empty (cross-domain hash noise — see fp_score). No-weights default = safe.
     if fw.fp_weights.is_some() {
         if let Some(fp) = cols.get("fp") {
-            let kv: Vec<String> = order_desc(fp)
-                .into_iter()
+            let full: Vec<usize> = order_desc(fp);
+            let kv: Vec<String> = full
+                .iter()
                 .take(TOP_K_OUT)
-                .map(|i| keys[i].clone())
+                .map(|&i| keys[i].clone())
                 .collect();
+            if let (Some(om), Some(ti)) = (oracle_ranks.as_mut(), oracle_idx) {
+                let r = full.iter().position(|&i| i == ti).map(|p| (p + 1) as u64).unwrap_or(0);
+                om.insert("fp".to_string(), r);
+            }
             out.insert("fp".to_string(), kv);
         } else {
             out.insert("fp".to_string(), Vec::new());
@@ -1644,7 +1674,7 @@ fn fuse_rank(
     } else {
         out.insert("fp".to_string(), Vec::new());
     }
-    out
+    (out, oracle_ranks)
 }
 
 /// v8 rank-1-by-mass (info only): lib-leader |ppm-CENTER|>LEAD_OFF && lib<TAU.
@@ -2485,6 +2515,7 @@ fn sengine(params: EngineParams) {
                 serde_json::to_string(&EngineReply {
                     ranked,
                     pools: pool_union,
+                    oracle_rank: None,
                     mass_swap: mass_swap_any,
                     prefilter_topk: None,
                     scores: dump_scores,
@@ -2524,6 +2555,7 @@ fn sengine(params: EngineParams) {
         let qn = qloss.len().max(1) as f64;
         let qi: i64 = m.qi.unwrap_or(0);
         let qnm: Option<f64> = m.qnm;
+        let oracle_truth: Option<String> = m.oracle_truth.clone();
         // candidates (table lookups only — prepared once at preload)
         let t_qprep = t0.elapsed();
         let cand_keys = m.cand_keys.unwrap_or_default();
@@ -2736,7 +2768,7 @@ fn sengine(params: EngineParams) {
         cols.insert("lgbmc".to_string(), vlgbmc);
         let keys: Vec<String> = cands.iter().map(|c| c.key.clone()).collect();
         let t_chan = t0.elapsed();
-        let mut ranked = fuse_rank(&keys, &cols, &params);
+        let (mut ranked, oracle_rank) = fuse_rank(&keys, &cols, &params, oracle_truth.as_deref());
         // Router: MONEY GATE first — strong library hit (>= 0.9 cosine)
         // locks router to lib order (fuse_rank already routed overlap to
         // cascade==lib on hits); otherwise the entropy choice over computed
@@ -2812,6 +2844,7 @@ fn sengine(params: EngineParams) {
             serde_json::to_string(&EngineReply {
                 ranked,
                 pools: pool_idx.len(),
+                    oracle_rank,
                 mass_swap,
                 prefilter_topk,
                 scores: dump_scores,
@@ -3134,7 +3167,7 @@ mod engine_tests {
         assert!((rrf[1] - 0.048651507139079855).abs() < 1e-12);
         assert!((rrf[2] - 0.04813947436898257).abs() < 1e-12);
         let fw = EngineParams::neutral(0.05, 0.01);
-        let ranked = fuse_rank(&keys, &cols, &fw);
+        let ranked = fuse_rank(&keys, &cols, &fw, None).0;
         // neutral genome reproduces legacy fusions bit-identically
         assert_eq!(ranked["zw"], ranked["z"]);
         assert_eq!(ranked["rrfw"], ranked["rrf"]);
@@ -3146,6 +3179,27 @@ mod engine_tests {
         assert_eq!(ranked["rrf"][0], "a");
         assert_eq!(ranked["rrf"][1], "b");
         assert_eq!(ranked["rrf"][2], "c");
+    }
+
+    #[test]
+    fn oracle_truth_positions_full_order() {
+        // ORACLE: truth rank = 1-indexed position in the FULL fused-score
+        // order (0 = absent), per variant; no truth sent -> no map.
+        let keys = vec!["a".to_string(), "t".to_string(), "b".to_string()];
+        let mut cols = HashMap::new();
+        cols.insert("mass".to_string(), vec![0.1, 0.9, 0.3]);
+        let fw = EngineParams::neutral(0.05, 0.01);
+        let (ranked, oracle) = fuse_rank(&keys, &cols, &fw, Some("t"));
+        assert_eq!(ranked["mass"][0], "t");
+        let om = oracle.expect("oracle map must be present when truth is sent");
+        assert_eq!(om["mass"], 1);
+        // missing channels are all-NaN -> NaN-last stable order [a,t,b]
+        assert_eq!(om["lib"], 2);
+        let (_, oracle_abs) = fuse_rank(&keys, &cols, &fw, Some("zzz"));
+        let oa = oracle_abs.expect("oracle map present even for unknown truth");
+        assert!(oa.values().all(|&r| r == 0), "unknown truth must rank 0, got {:?}", oa);
+        let (_, oracle_none) = fuse_rank(&keys, &cols, &fw, None);
+        assert!(oracle_none.is_none());
     }
 
     #[test]
@@ -3165,7 +3219,7 @@ mod engine_tests {
         cols.insert("stein".to_string(), vec![0.9, 0.5, 0.0]);
         cols.insert("mass".to_string(), vec![1.0, 0.5, 0.0]);
         let fw = EngineParams::neutral(0.05, 0.01);
-        let ranked = fuse_rank(&keys, &cols, &fw);
+        let ranked = fuse_rank(&keys, &cols, &fw, None).0;
         assert_eq!(ranked["pure"], vec!["a".to_string(), "b".to_string(), "c".to_string()]);
     }
 
@@ -3234,20 +3288,20 @@ mod engine_tests {
         // analog-heavy genome (novel-lane shape): zw top flips from b to a... verify known flip:
         // neutral zw top is b (banked z: b=0.6412 first). lib-heavy genome keeps b.
         let mut fw = EngineParams::neutral(0.05, 0.01);
-        assert_eq!(fuse_rank(&keys, &cols, &fw)["zw"][0], "b");
+        assert_eq!(fuse_rank(&keys, &cols, &fw, None).0["zw"][0], "b");
         fw.wl = 3.0;
         fw.wa = 0.1;
         fw.wf = 0.1;
-        assert_eq!(fuse_rank(&keys, &cols, &fw)["zw"][0], "a");
+        assert_eq!(fuse_rank(&keys, &cols, &fw, None).0["zw"][0], "a");
         // cascade gate: default 3.0 -> analog leg (max libz ~1.0 < 3); gate 0.0 -> lib leg
         let mut fw2 = EngineParams::neutral(0.05, 0.01);
-        let leg_default = fuse_rank(&keys, &cols, &fw2)["cascade"].clone();
+        let leg_default = fuse_rank(&keys, &cols, &fw2, None).0["cascade"].clone();
         fw2.casc_z = 0.0;
-        let leg_zero = fuse_rank(&keys, &cols, &fw2)["cascade"].clone();
+        let leg_zero = fuse_rank(&keys, &cols, &fw2, None).0["cascade"].clone();
         assert_ne!(leg_default, leg_zero);
         // rrfw neutral == rrf; analog-heavy rrfw flips c (frag-best) down
         let fw3 = EngineParams::neutral(0.05, 0.01);
-        assert_eq!(fuse_rank(&keys, &cols, &fw3)["rrfw"], fuse_rank(&keys, &cols, &fw3)["rrf"]);
+        assert_eq!(fuse_rank(&keys, &cols, &fw3, None).0["rrfw"], fuse_rank(&keys, &cols, &fw3, None).0["rrf"]);
     }
 
     #[test]
@@ -3322,10 +3376,10 @@ mod engine_tests {
         // Some round-trips channel -> per-cand floats for OOF training.
         let mut ch: HashMap<String, Vec<f64>> = HashMap::new();
         ch.insert("mass".to_string(), vec![0.9, 0.1]);
-        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch), score_keys: None };
+        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch), score_keys: None, oracle_rank: None };
         let s = serde_json::to_string(&r).unwrap();
         assert!(s.contains("\"scores\":{\"mass\":[0.9,0.1]}"), "scores must round-trip, got {}", s);
-        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None, score_keys: None };
+        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None, score_keys: None, oracle_rank: None };
         assert!(!serde_json::to_string(&r2).unwrap().contains("scores"), "scores=None must be skipped");
     }
 
