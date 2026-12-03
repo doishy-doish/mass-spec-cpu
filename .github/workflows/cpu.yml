@@ -438,11 +438,13 @@ jobs:
               if binmiss or (crash_txt and "FileNotFoundError" in crash_txt and "binvec" in crash_txt):
                   emit("RED", base + ["engine binary absent — build produced nothing (check cargo cache key + build log)",
                                       "NOT host death — do NOT retry blindly, fix the build"] + crash_tail)
-              if crash_txt:
-                  emit("INFRA" if not pre else "RED",
-                       base + ["crash hook fired before JSON existed"] + crash_tail
-                       + (["retry with backoff, do NOT revert code"] if not pre else []))
-              emit("INFRA", base + ["host died before JSON existed — retry with backoff, do NOT revert code"])
+              _hostsig = bool(crash_txt and ("SIGTERM" in crash_txt or "SIGKILL" in crash_txt or "Killed" in crash_txt))
+              _prefail = bool(status_txt and "PHASE preflight" in status_txt and "LOAD-DONE" not in status_txt)
+              if crash_txt and not _hostsig:
+                  emit("RED", base + ["crash hook fired before JSON existed - deterministic exception, do NOT retry blindly, fix the cause"] + crash_tail)
+              if _prefail:
+                  emit("RED", base + ["orderly preflight stop with no output - deterministic env/config refusal, do NOT retry, fix the cause"] + (status_txt or "").strip().splitlines()[-4:])
+              emit("INFRA", base + ["host died before JSON existed - retry with backoff, do NOT revert code"])
           print(f"SMART-PROBE checking {fp} (+ {status_path})");
           red = []
           def need(cond, msg):
