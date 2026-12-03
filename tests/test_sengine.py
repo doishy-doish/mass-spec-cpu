@@ -133,7 +133,7 @@ def test_subset_lib_keeps_missing_missing():
 
 def test_engine_query_schema():
     m = R.build_engine_query(_qrec(_table(), 0), ["k1"], ["k2"], 0)
-    assert set(m) == {"q", "cand_keys", "pool_keys", "qi", "qnm"}, "query keys=%r" % sorted(m)
+    assert set(m) == {"q", "cand_keys", "pool_keys", "qi", "qnm", "oracle_truth"}, "query keys=%r" % sorted(m)
     assert m["qi"] == 0 and m["qnm"] is None, "qi=%r qnm=%r" % (m["qi"], m["qnm"])
     assert m["cand_keys"] == ["k1"] and m["pool_keys"] == ["k2"], \
         "cand=%r pool=%r" % (m["cand_keys"], m["pool_keys"])
@@ -193,7 +193,7 @@ class _StubEngine:
         pass
 
     def query(self, qmsg):
-        assert set(qmsg) == {"q", "cand_keys", "pool_keys", "qi", "qnm"}, \
+        assert set(qmsg) == {"q", "cand_keys", "pool_keys", "qi", "qnm", "oracle_truth"}, \
             "stub saw bad query keys=%r" % sorted(qmsg)
         return {"ranked": self.ranked, "pools": len(qmsg["pool_keys"]),
                 "mass_swap": True, "timing": [1.0] * 8}
@@ -318,7 +318,7 @@ def test_load_table_stub_parquet(tmp_path):
 def test_engine_query_erun_schema():
     """E1: row-ref + keys, zero spectra -- engine resolves from its store."""
     m = R.build_engine_query_erun(7, ["k1"], ["k2"], 200.0)
-    assert set(m) == {"qrow", "cand_keys", "pool_keys", "qi", "qnm"}, "erun keys=%r" % sorted(m)
+    assert set(m) == {"qrow", "cand_keys", "pool_keys", "qi", "qnm", "oracle_truth"}, "erun keys=%r" % sorted(m)
     assert m["qrow"] == 7 and m["qi"] == 7 and m["qnm"] == 200.0, \
         "erun qrow=%r qi=%r qnm=%r" % (m["qrow"], m["qi"], m["qnm"])
     assert m["cand_keys"] == ["k1"] and m["pool_keys"] == ["k2"], "erun cand/pool"
