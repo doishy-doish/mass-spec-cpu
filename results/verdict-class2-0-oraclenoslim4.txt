@@ -1,0 +1,10 @@
+INFRA
+no output file (looked for results/class2-0-oraclenoslim4.json)
+sidecar started=True precompute=False sigterm=False
+crash hook fired before JSON existed
+    fidx = [_first[v] for v in codes]
+            ~~~~~~^^^
+KeyError: 'AAAAMGLVZZXVDT'
+
+CRASH-PHASE skeys rss_mb=8601 memavail_mb=6333
+retry with backoff, do NOT revert code

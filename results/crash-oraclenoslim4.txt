@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/run.py", line 2384, in <module>
+    main()
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/run.py", line 1362, in main
+    fidx = [_first[v] for v in codes]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/run.py", line 1362, in <listcomp>
+    fidx = [_first[v] for v in codes]
+            ~~~~~~^^^
+KeyError: 'AAAAMGLVZZXVDT'
+
+CRASH-PHASE skeys rss_mb=8601 memavail_mb=6333
