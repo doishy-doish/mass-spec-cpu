@@ -36,6 +36,9 @@ def load_groups(train_path):
     # (batch dicts + groups dict) and got the runner killed 2x at ~35s into
     # load. Same groups out, bounded peak. Heartbeat per batch (no silent age).
     pf = pq.ParquetFile(train_path, memory_map=True)
+    # R4a timsTOF weighting (M1396): instrument column is optional — train on
+    # whatever the parquet carries; missing column = uniform weights (safe).
+    _have_inst = "instrument_type" in pf.schema.names
     groups = {}
     seen = 0
     for batch in pf.iter_batches(batch_size=250_000, columns=cols):
@@ -45,16 +48,29 @@ def load_groups(train_path):
                 continue
             g = groups.get(k)
             if g is None:
-                g = groups[k] = {"smiles": r["normalized_smiles"], "specs": [], "precs": []}
+                g = groups[k] = {"smiles": r["normalized_smiles"], "specs": [], "precs": [], "inst": []}
             mz = r["ms2_mzs"] or []
             it = r["ms2_normalized_intensities"] or []
             if len(mz) and len(mz) == len(it):
                 g["specs"].append((np.asarray(mz, dtype=np.float64), np.asarray(it, dtype=np.float64)))
             if r["precursor_mz"]:
                 g["precs"].append(float(r["precursor_mz"]))
+            if _have_inst and r.get("instrument_type"):
+                g["inst"].append(str(r["instrument_type"]))
         seen += batch.num_rows
         print("load groups rows=%d keys=%d" % (seen, len(groups)), flush=True)
     return groups
+
+
+def _tims_frac_of(g):
+    insts = g.get("inst") or []
+    if not insts:
+        return 0.0
+    return sum(1 for s in insts if "tims" in str(s).lower()) / len(insts)
+
+
+def _tims_weight(g):
+    return 1.0 + 2.0 * _tims_frac_of(g)  # 1x non-tims .. 3x pure-tims
 
 
 def featurize(specs, precs):
@@ -125,6 +141,8 @@ def main():
     hold = set(keys[: a.holdout])
     train_keys = keys[a.holdout :]
     print(f"keys={len(keys)} train={len(train_keys)} holdout={len(hold)}", flush=True)
+    _tims_frac = float(np.mean([1.0 if _tims_frac_of(groups[k]) > 0 else 0.0 for k in train_keys])) if train_keys else 0.0
+    print(f"tims-weighted groups frac={_tims_frac:.3f}", flush=True)
 
     mlp = MLPRegressor(
         hidden_layer_sizes=(HID,),
@@ -143,7 +161,8 @@ def main():
             X = np.stack([featurize(groups[k]["specs"], groups[k]["precs"]) for k in ks])
             ydict = dump_bits(a.engine, ks, [groups[k]["smiles"] or "" for k in ks])
             Y = np.stack([ydict[k].astype(np.float32) for k in ks])
-            mlp.partial_fit(X, Y)
+            _w = np.array([_tims_weight(groups[k]) for k in ks], dtype=np.float64)
+            mlp.partial_fit(X, Y, sample_weight=_w)
     print("eval holdout...", flush=True)
     hk = sorted(hold)
     Xh = np.stack([featurize(groups[k]["specs"], groups[k]["precs"]) for k in hk])
@@ -170,7 +189,7 @@ def main():
     with open(a.metrics, "w") as f:
         json.dump(
             {"real": real, "shuffled": shuff, "margin": margin, "accept": ok,
-             "keys": len(keys), "seed": a.seed},
+             "keys": len(keys), "seed": a.seed, "weighted": True, "tims_frac": _tims_frac},
             f,
         )
     print("ACCEPT" if ok else "REJECT", flush=True)
