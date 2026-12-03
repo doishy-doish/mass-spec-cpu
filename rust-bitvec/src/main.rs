@@ -73,10 +73,12 @@ const TOP_K_OUT: usize = 25;
 /// keys, 7.3min, before query 1 — most keys are never touched).
 /// LIB-RESTORED 2026-11-24 (user: money first): 18 library-recall + computed
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
-/// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps). 24 total.
-const VARIANTS: [&str; 24] = [
+/// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
+/// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
+const VARIANTS: [&str; 25] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
+    "nrrf",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -599,28 +601,12 @@ struct EngineParams {
     /// training. Observation only — never touches scoring. 0 = off.
     #[serde(default = "def0")]
     dump_scores: f64,
-    /// N3: candidate prune window contract (0 = off; engine honors it
-    /// once the window cut is implemented; ignored until then).
-    #[serde(default = "def0")]
-    prune_window: f64,
-    /// N5-adjacent: lib strong-hit gate threshold (0 = off; the Python
-    /// side currently measures would-gate only, never gates).
-    #[serde(default = "def0")]
-    lib_tau: f64,
-    /// fp_neural hook: additive neural channel weight (0 = off).
-    #[serde(default = "def0")]
-    fp_neural: f64,
     /// E1: engine-owned store. Slim dir path; when set, the engine loads it
     /// at startup and resolves library + query spectra from it on demand —
     /// no preload chunks, no per-query spectra JSON. Python sends keys +
     /// row refs only. None = protocol v2 (preload chunks) as before.
     #[serde(default)]
     store: Option<String>,
-    /// B1 held-row filter (M1259): keys that must never receive spectra.
-    /// t2/sub held molecules ride as metadata-only candidates; the parquet
-    /// path has no store to fill from, so slim fills nothing either.
-    #[serde(default)]
-    held: Vec<String>,
     /// WIN-FIRST Phase 1: trained spectrum->Morgan MLP weights file
     /// (data/fp_mlp.bin layout, TRAIN_PLAN). None = fp channel stays
     /// quarantined at 0.0 (safe default until weights land).
@@ -648,11 +634,7 @@ impl EngineParams {
             funnel_off: 0.0,
             lossgate: 0.0,
             dump_scores: 0.0,
-            prune_window: 0.0,
-            lib_tau: 0.0,
-            fp_neural: 0.0,
             store: None,
-            held: Vec::new(),
             fp_weights: None,
         }
     }
@@ -861,11 +843,6 @@ struct EngineReply {
     /// in the query's cand_keys order. Zero extra math (cols clone).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scores: Option<HashMap<String, Vec<f64>>>,
-    /// LGBM pairs: engine-side column order for scores (B1 held-strip +
-    /// missing-slim keys shorten columns vs sent cand_keys; Python aligns
-    /// by this order instead of length-guessing). Dump-only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    score_keys: Option<Vec<String>>,
     /// per-query stage timings ms (measure-first: worker stderr is DEVNULLed
     /// by the launcher, so timings ride home in the reply and land in logs
     /// via the Python heartbeat line). 8 stages: parse,qprep,cands,pool,
@@ -1063,14 +1040,9 @@ fn ensure_key(
     store: Option<&slim::SlimStore>,
     rows: &HashMap<String, Vec<usize>>,
     pos: &HashMap<String, usize>,
-    held: &std::collections::HashSet<String>,
     key: &str,
 ) {
     if table.contains_key(key) {
-        return;
-    }
-    // B1 held-row filter: held keys stay metadata-only (specs empty).
-    if held.contains(key) {
         return;
     }
     if let (Some(st), Some(rr)) = (store, rows.get(key)) {
@@ -1357,6 +1329,70 @@ fn zscore(xs: &[f64]) -> Vec<f64> {
     xs.iter().map(|&x| (x - mean) / s).collect()
 }
 
+// E64 cross-bench port (alex-0488 CUSTOM: w_top=0.25, w_mid=0.75, RRF
+// offset 3.0): sharp-offset neural RRF consensus. Baseline = weighted RRF-60
+// over the cons members (same members + weights as Python consensus_list:
+// cleav 4 / analog 2 / mass 1 / gate+entw 0.5 / stein 0.25); neural = fp
+// channel order. Final = 1/(3+rb) + w/(3+rn), w = 0.25 for the baseline
+// rank-1, 0.75 elsewhere. fp dead (no weights, missing col, or all-zero
+// col) degrades to sharp baseline only. Pure. Additive: legacy variants
+// and their scores are untouched.
+const RRF_SHARP: f64 = 3.0;
+const NRRF_W_TOP: f64 = 0.25;
+const NRRF_W_MID: f64 = 0.75;
+const NRRF_MEMBERS: [(&str, f64); 6] = [
+    ("cleav", 4.0),
+    ("analog", 2.0),
+    ("mass", 1.0),
+    ("gate", 0.5),
+    ("entw", 0.5),
+    ("stein", 0.25),
+];
+
+fn nrrf_scores(cols: &HashMap<String, Vec<f64>>, n: usize, fp_live: bool) -> Vec<f64> {
+    let nan = vec![f64::NAN; n];
+    let col = |c: &str| -> &[f64] { cols.get(c).map(Vec::as_slice).unwrap_or(&nan) };
+    // baseline: weighted RRF-60 over member ranks (NaN ranks skip).
+    let mut base = vec![0.0; n];
+    let mut bhit = vec![false; n];
+    for &(m, w) in NRRF_MEMBERS.iter() {
+        let r = rank_min_desc(col(m));
+        for i in 0..n {
+            if !r[i].is_nan() {
+                base[i] += w / (RRF_BASE + r[i]);
+                bhit[i] = true;
+            }
+        }
+    }
+    for i in 0..n {
+        if !bhit[i] {
+            base[i] = f64::NAN;
+        }
+    }
+    let rb = rank_min_desc(&base);
+    // neural ranks; dead fp degrades to baseline-only (documented).
+    let fp = col("fp");
+    let fp_dead = !fp_live || fp.iter().all(|&x| x == 0.0 || x.is_nan());
+    let rn = if fp_dead {
+        vec![f64::NAN; n]
+    } else {
+        rank_min_desc(fp)
+    };
+    (0..n)
+        .map(|i| {
+            if rb[i].is_nan() {
+                return f64::NAN;
+            }
+            let mut s = 1.0 / (RRF_SHARP + rb[i]);
+            if !rn[i].is_nan() {
+                let w = if rb[i] == 1.0 { NRRF_W_TOP } else { NRRF_W_MID };
+                s += w / (RRF_SHARP + rn[i]);
+            }
+            s
+        })
+        .collect()
+}
+
 fn fuse_rank(
     keys: &[String],
     cols: &HashMap<String, Vec<f64>>,
@@ -1488,6 +1524,9 @@ fn fuse_rank(
     let router = if overlap { cascade.clone() } else { analog.to_vec() };
     let mut out = HashMap::new();
     // borrows, not clones: every output here is read-only from here on.
+    // nrrf: sharp neural consensus (E64) — computed here from the borrowed
+    // channels, ranked by the shared loop below like every other variant.
+    let nrrf = nrrf_scores(cols, n, fw.fp_weights.is_some());
     let named: Vec<(&str, &[f64])> = vec![
         ("lib", lib),
         ("analog", analog),
@@ -1512,6 +1551,7 @@ fn fuse_rank(
         ("libce", libce),
         ("ent", ent),
         ("gate", gate),
+        ("nrrf", &nrrf),
     ];
     for (name, vals) in named {
         let kv: Vec<String> = order_desc(vals)
@@ -1853,9 +1893,6 @@ fn sengine(params: EngineParams) {
         slim_pos = pos;
         slim_store = Some(st);
     }
-    // B1 held-row filter (M1259): built once, params are fixed for the run.
-    let held_set: std::collections::HashSet<String> =
-        params.held.iter().cloned().collect();
     // WIN-FIRST Phase 1: trained fp MLP. None = quarantined zeros (safe default).
     let fp_model: Option<FpModel> = params.fp_weights.as_ref().and_then(|p| {
         let m = load_fp_model(p);
@@ -1967,7 +2004,7 @@ fn sengine(params: EngineParams) {
             let cand_keys = m.cand_keys.unwrap_or_default();
             let mut cands: Vec<CandData> = Vec::with_capacity(cand_keys.len());
             for k in &cand_keys {
-                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
+                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
                 if let Some(e) = table.get_mut(k) {
                     ensure_prepared(e, params.qpeak, params.qloss);
                     cands.push(CandData {
@@ -1985,7 +2022,7 @@ fn sengine(params: EngineParams) {
             // spectrum distance is computed against each qc below.
             let mut pool_first: Vec<(String, CSpectra, [u64; 32])> = Vec::with_capacity(pool_keys.len());
             for k in &pool_keys {
-                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
+                ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
                 if let Some(e) = table.get_mut(k) {
                     ensure_prepared(e, params.qpeak, params.qloss);
                     if let Some(s) = e.specs.as_ref().and_then(|v| v.first()) {
@@ -2169,6 +2206,11 @@ fn sengine(params: EngineParams) {
                 cols.insert("lgbma".to_string(), vlgbma);
                 cols.insert("lgbmb".to_string(), vlgbmb);
                 cols.insert("lgbmc".to_string(), vlgbmc);
+                // nrrf (E64): cross-channel sharp neural consensus scores per
+                // spectrum; fuse_molecule_rrf fuses them across spectra like
+                // every other variant (RRF-60 across spectra is unchanged).
+                let vnrrf = nrrf_scores(&cols, cands.len(), fp_live);
+                cols.insert("nrrf".to_string(), vnrrf);
                 // mass-replace + lossgate + swap are molecule-level (applied
                 // after fuse); per-spectrum swap contributes OR.
                 let neutrals_s: Vec<Option<f64>> = cands.iter().map(|c| c.neutral).collect();
@@ -2270,7 +2312,6 @@ fn sengine(params: EngineParams) {
                     mass_swap: mass_swap_any,
                     prefilter_topk: None,
                     scores: dump_scores,
-                    score_keys: if params.dump_scores > 0.5 { Some(keys.clone()) } else { None },
                     timing: vec![ms(t_parse), ms(t_qprep - t_parse), ms(t_cands - t_qprep), 0.0, 0.0, 0.0, 0.0, ms(t_fuse - t_cands)],
                 })
                 .unwrap()
@@ -2311,7 +2352,7 @@ fn sengine(params: EngineParams) {
         let cand_keys = m.cand_keys.unwrap_or_default();
         let mut cands: Vec<CandData> = Vec::with_capacity(cand_keys.len());
         for k in &cand_keys {
-            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
+            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
             if let Some(e) = table.get_mut(k) {
                 ensure_prepared(e, params.qpeak, params.qloss);
                 cands.push(CandData {
@@ -2330,7 +2371,7 @@ fn sengine(params: EngineParams) {
         let pool_keys = m.pool_keys.unwrap_or_default();
         let mut pool: Vec<(String, CSpectra, f64, [u64; 32])> = Vec::with_capacity(pool_keys.len());
         for k in &pool_keys {
-            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, &held_set, k);
+            ensure_key(&mut table, slim_store.as_ref(), &slim_rows, &slim_pos, k);
             if let Some(e) = table.get_mut(k) {
                 ensure_prepared(e, params.qpeak, params.qloss);
                 if let Some(s) = e.specs.as_ref().and_then(|v| v.first()) {
@@ -2597,7 +2638,6 @@ fn sengine(params: EngineParams) {
                 mass_swap,
                 prefilter_topk,
                 scores: dump_scores,
-                score_keys: if params.dump_scores > 0.5 { Some(cands.iter().map(|c| c.key.clone()).collect()) } else { None },
                 // 8 stages, all known before serialization (ser+io stay on the
                 // stderr line only). Order: parse,qprep,cands,pool,funnel,
                 // analog,chan,fuse.
@@ -3076,10 +3116,10 @@ mod engine_tests {
         // Some round-trips channel -> per-cand floats for OOF training.
         let mut ch: HashMap<String, Vec<f64>> = HashMap::new();
         ch.insert("mass".to_string(), vec![0.9, 0.1]);
-        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch), score_keys: None };
+        let r = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: Some(ch) };
         let s = serde_json::to_string(&r).unwrap();
         assert!(s.contains("\"scores\":{\"mass\":[0.9,0.1]}"), "scores must round-trip, got {}", s);
-        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None, score_keys: None };
+        let r2 = EngineReply { ranked: HashMap::new(), pools: 0, mass_swap: false, prefilter_topk: None, timing: vec![], scores: None };
         assert!(!serde_json::to_string(&r2).unwrap().contains("scores"), "scores=None must be skipped");
     }
 
@@ -3141,6 +3181,83 @@ mod engine_tests {
         }
         let fusedn = fuse_molecule_rrf(&[cn], &keys, false);
         assert_eq!(fusedn["lib"].len(), 3);
+    }
+
+    #[test]
+    fn nrrf_sharp_neural_concentrates_staged_truth() {
+        // E64 port proof: staged truth with a good-but-not-perfect profile
+        // (baseline rank 3, fp rank 1) surfaces to nrrf rank 1, while the
+        // diffuse RRF-60 over the same members leaves it at rank 3.
+        let keys = vec![
+            "a".to_string(),
+            "b".to_string(),
+            "c".to_string(),
+            "d".to_string(),
+            "e".to_string(),
+        ];
+        let mut cols = HashMap::new();
+        cols.insert("cleav".to_string(), vec![0.9, 0.8, 0.5, 0.2, 0.1]);
+        cols.insert("analog".to_string(), vec![0.8, 0.9, 0.5, 0.1, 0.2]);
+        cols.insert("mass".to_string(), vec![1.0, 1.0, 0.9, 0.0, 0.0]);
+        cols.insert("gate".to_string(), vec![1.0, 1.0, 1.0, 1.0, 1.0]);
+        cols.insert("entw".to_string(), vec![0.6, 0.7, 0.5, 0.2, 0.1]);
+        cols.insert("stein".to_string(), vec![0.7, 0.6, 0.5, 0.1, 0.2]);
+        cols.insert("fp".to_string(), vec![0.1, 0.2, 0.95, 0.0, 0.05]);
+        let n = keys.len();
+        let sc = nrrf_scores(&cols, n, true);
+        let ord = order_desc(&sc);
+        assert_eq!(keys[ord[0]], "c");
+        // diffuse legacy baseline over the same members ranks c third.
+        let mut base = vec![0.0; n];
+        for &(m, w) in NRRF_MEMBERS.iter() {
+            let r = rank_min_desc(cols.get(m).unwrap());
+            for i in 0..n {
+                base[i] += w / (RRF_BASE + r[i]);
+            }
+        }
+        let bord = order_desc(&base);
+        let rb = bord.iter().position(|&i| keys[i] == "c").unwrap();
+        assert_eq!(rb, 2);
+        assert_eq!(ord.iter().position(|&i| keys[i] == "c").unwrap(), 0);
+    }
+
+    #[test]
+    fn nrrf_fp_dead_is_sharp_baseline() {
+        // No weights (or all-zero fp col): nrrf == sharp 1/(3+rb) baseline.
+        let keys = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let mut cols = HashMap::new();
+        cols.insert("cleav".to_string(), vec![0.9, 0.5, 0.1]);
+        cols.insert("analog".to_string(), vec![0.2, 0.8, 0.1]);
+        cols.insert("mass".to_string(), vec![1.0, 0.5, 0.0]);
+        cols.insert("gate".to_string(), vec![1.0, 1.0, 1.0]);
+        cols.insert("entw".to_string(), vec![0.6, 0.4, 0.2]);
+        cols.insert("stein".to_string(), vec![0.7, 0.3, 0.1]);
+        cols.insert("fp".to_string(), vec![0.0, 0.0, 0.0]);
+        let n = keys.len();
+        let sc = nrrf_scores(&cols, n, false);
+        // expected baseline ranks from the same members + weights.
+        let mut base = vec![0.0; n];
+        for &(m, w) in NRRF_MEMBERS.iter() {
+            let r = rank_min_desc(cols.get(m).unwrap());
+            for i in 0..n {
+                base[i] += w / (RRF_BASE + r[i]);
+            }
+        }
+        let rb = rank_min_desc(&base);
+        for i in 0..n {
+            assert!((sc[i] - 1.0 / (RRF_SHARP + rb[i])).abs() < 1e-12);
+        }
+        // quarantined-zeros WITH the live flag degrade identically.
+        let sc2 = nrrf_scores(&cols, n, true);
+        for i in 0..n {
+            assert!((sc[i] - sc2[i]).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn variants_include_nrrf() {
+        assert_eq!(VARIANTS.len(), 25);
+        assert!(VARIANTS.contains(&"nrrf"));
     }
 
     #[test]
