@@ -1636,8 +1636,10 @@ fn fuse_rank(
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
         oracle_truth.and_then(|t| keys.iter().position(|k| k == t));
+    // Map exists whenever a truth was sent - even an unscored/unknown key
+    // yields a zero map (absent everywhere), never a missing map.
     let mut oracle_ranks: Option<HashMap<String, u64>> =
-        oracle_idx.map(|_| HashMap::new());
+        oracle_truth.map(|_| HashMap::new());
     for (name, vals) in named {
         let full: Vec<usize> = order_desc(vals);
         let kv: Vec<String> = full
@@ -1647,8 +1649,11 @@ fn fuse_rank(
             .collect();
         // Full-order truth position BEFORE the top-25 cut (0 = absent). The
         // top-25 kv lists are byte-identical with oracle_truth=None.
-        if let (Some(om), Some(ti)) = (oracle_ranks.as_mut(), oracle_idx) {
-            let r = full.iter().position(|&i| i == ti).map(|p| (p + 1) as u64).unwrap_or(0);
+        if let Some(om) = oracle_ranks.as_mut() {
+            let r = oracle_idx
+                .and_then(|ti| full.iter().position(|&i| i == ti))
+                .map(|p| (p + 1) as u64)
+                .unwrap_or(0);
             om.insert(name.to_string(), r);
         }
         out.insert(name.to_string(), kv);
@@ -1663,8 +1668,11 @@ fn fuse_rank(
                 .take(TOP_K_OUT)
                 .map(|&i| keys[i].clone())
                 .collect();
-            if let (Some(om), Some(ti)) = (oracle_ranks.as_mut(), oracle_idx) {
-                let r = full.iter().position(|&i| i == ti).map(|p| (p + 1) as u64).unwrap_or(0);
+            if let Some(om) = oracle_ranks.as_mut() {
+                let r = oracle_idx
+                    .and_then(|ti| full.iter().position(|&i| i == ti))
+                    .map(|p| (p + 1) as u64)
+                    .unwrap_or(0);
                 om.insert("fp".to_string(), r);
             }
             out.insert("fp".to_string(), kv);
