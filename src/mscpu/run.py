@@ -108,47 +108,63 @@ TRAIN_COLS = ["inchikey14", "normalized_smiles", "precursor_mz",
 
 
 def load_table(path: str, train: bool = True) -> dict:
-    """Parquet -> table dict of python lists (no pandas, no numpy in this path).
+    """Parquet -> table dict (single-pass columnar, no to_pydict ragged).
 
     Row order == parquet order, so mask splits stay identical. String columns
-    are coerced with str() (None-safe); ragged peak lists stay plain float
-    lists (None row -> empty).
+    are coerced with str() (None-safe). Spectra stay numpy views sharing one
+    f64 values buffer per batch (nulls = empty ranges) via nh.aslist paths.
 
-    Streams in batches (M197): one pq.read_table(2.5M rows) held the GIL for
-    tens of seconds with no heartbeat and died 4x at the same age. Per-batch
-    prints land between C calls so the next death has a location.
+    Single pass (Knob A): strings/prec/adduct + spectra + CE all come from the
+    SAME iter_batches window. No batch.to_pydict() call (it materialized the
+    ragged ms2 lists at ~36KB/row and OOMed every full load at batch 2), no
+    second pq.read_table for CE. Wire format unchanged (views -> bit-identical JSON).
     """
     try:
         import pyarrow.parquet as pq
     except ImportError:
         raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
-    cols = TRAIN_COLS if train else ["molecule_id", "precursor_mz", "adduct",
-                                     "ms2_mzs", "ms2_normalized_intensities"]
+    ce_col = "collision_energy_ev"
+    if train:
+        want = ["inchikey14", "normalized_smiles", "precursor_mz",
+                "adduct", "instrument_type", "ms2_mzs",
+                "ms2_normalized_intensities", ce_col]
+    else:
+        want = ["molecule_id", "precursor_mz", "adduct",
+                "ms2_mzs", "ms2_normalized_intensities", ce_col]
     pf = pq.ParquetFile(path, memory_map=True)
+    try:
+        _schema_names = set(pf.schema.names)
+    except Exception:
+        _schema_names = set(want)
+    if ce_col not in _schema_names:
+        want = [c for c in want if c != ce_col]
     nb = pf.num_row_groups
     key14, smiles, instrument, mid = [], [], [], []
-    prec, adduct, mzs, ints = [], [], [], []
+    prec, adduct, mzs, ints, ce_all = [], [], [], [], []
+    _has_ce = ce_col in want
     seen = 0
-    for bi, batch in enumerate(pf.iter_batches(batch_size=250_000, columns=cols)):
-        d = batch.to_pydict()
+    for bi, batch in enumerate(pf.iter_batches(batch_size=250_000, columns=want)):
         n = batch.num_rows
+        _names = batch.schema.names
+        _idx = {nm: _names.index(nm) for nm in _names}
         if train:
-            key14.extend(str(x) for x in d["inchikey14"])
-            smiles.extend(str(x) for x in d["normalized_smiles"])
-            instrument.extend(str(x) for x in d["instrument_type"])
+            key14.extend(str(x) for x in batch.column(_idx["inchikey14"]).to_pylist())
+            smiles.extend(str(x) for x in batch.column(_idx["normalized_smiles"]).to_pylist())
+            instrument.extend(str(x) for x in batch.column(_idx["instrument_type"]).to_pylist())
         else:
-            mid.extend(str(x) for x in d["molecule_id"])
-        prec.extend(float(x) for x in d["precursor_mz"])
-        adduct.extend(str(x) for x in d["adduct"])
-        # COMPACT SPECTRA (M1468): arrow-columnar -> numpy views, never
-        # Python floats. to_pydict on the ragged peak columns cost ~36KB/row
-        # and OOM-killed every full parquet load at batch 2 on 16GB runners
-        # (rss 14.4GB at 500k/2.5M rows). Views share one f64 values buffer
-        # per batch; null slots arrive as empty ranges. Wire format unchanged
-        # (nh.aslist/asarray_f64 take views exactly like the slim path's
-        # row_spec views -> bit-identical JSON).
-        _mcol = batch.column("ms2_mzs")
-        _icol = batch.column("ms2_normalized_intensities")
+            mid.extend(str(x) for x in batch.column(_idx["molecule_id"]).to_pylist())
+        prec.extend(float(x) for x in batch.column(_idx["precursor_mz"]).to_pylist())
+        adduct.extend(str(x) for x in batch.column(_idx["adduct"]).to_pylist())
+        if _has_ce:
+            try:
+                _ce_pylist = batch.column(_idx[ce_col]).to_pylist()
+            except Exception:
+                _ce_pylist = [None] * n
+            ce_all.extend(_ce_single(v) for v in _ce_pylist)
+        else:
+            ce_all.extend([None] * n)
+        _mcol = batch.column(_idx["ms2_mzs"])
+        _icol = batch.column(_idx["ms2_normalized_intensities"])
         _mv = _mcol.flatten().to_numpy(zero_copy_only=False)
         _mo = _mcol.offsets.to_numpy(zero_copy_only=False)
         _iv = _icol.flatten().to_numpy(zero_copy_only=False)
@@ -161,21 +177,20 @@ def load_table(path: str, train: bool = True) -> dict:
     n = seen
     T = {}
     if train:
-        T["key14"] = [str(k) for k in key14]
+        T["key14"] = key14
         T["smiles"] = smiles
-        T["instrument"] = [str(k) for k in instrument]
+        T["instrument"] = instrument
     else:
-        T["mid"] = [str(k) for k in mid]
-    T["prec"] = [float(x) for x in prec]
-    T["adduct"] = [str(x) for x in adduct]
+        T["mid"] = mid
+    T["prec"] = prec
+    T["adduct"] = adduct
     T["mzs"] = mzs
     T["ints"] = ints
-    _ = nb  # row-group count (log only, batching is by row count above)
+    _ = nb
     assert len(T["prec"]) == n
-    try:
-        T["ce"] = _load_ce_column(path, n)
-    except Exception:
-        T["ce"] = [None] * n
+    if len(ce_all) != n:
+        ce_all = (ce_all + [None] * n)[:n]
+    T["ce"] = ce_all
     return T
 
 
