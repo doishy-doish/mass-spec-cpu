@@ -1211,6 +1211,16 @@ def main() -> None:
         key2smi = {str(codes[inv[i]]): str(T["smiles"][int(i)]) for i in fidx}
         # I6: first-occurrence instrument per key + per-query instrument (pool re-rank only).
         key2inst = {str(codes[inv[i]]): str(T["instrument"][int(i)]) for i in fidx}
+        # INST-CENSUS (M1403): distinct instrument strings + counts, library side
+        # (measure-only print; the timsTOF-weighting design needs the real
+        # vocabulary — preflight only counts ~3 distinct values).
+        if "instcensus" in str(getattr(a, "out_suffix", "") or ""):
+            try:
+                from collections import Counter as _C
+                _iv = list(key2inst.values())
+                print("INST-CENSUS libkeys=" + str(len(_iv)) + " " + str(_C(_iv).most_common(25)), flush=True)
+            except Exception as _e:
+                print("INST-CENSUS skipped (" + str(_e)[:120] + ")", flush=True)
 
     # TRUE-CLASS2 (-t2): held keys preload as metadata-only candidates
     # (specs=[], neutral+SMILES kept) â strip holds on rows, tin stays 0.
