@@ -219,17 +219,28 @@ def _ce_single(v):
 
 def _load_ce_column(path, n):
     """Optional collision-energy column (R2 CE band). Never raises: a
-    missing/unreadable column degrades to all-None (engine falls back)."""
+    missing/unreadable column degrades to all-None (engine falls back).
+
+    Knob D: batched read (65k windows, same proven _ce_single per value).
+    The old one-shot read_table materialized all 2.5M CE lists at once
+    (100s of MB transient for list-type CE); batching keeps peak at one
+    window. Length-mismatch still degrades to all-None."""
     try:
         try:
             import pyarrow.parquet as pq
         except ImportError:
             raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
-        t = pq.read_table(path, columns=["collision_energy_ev"])
-        col = t.column(0).to_pylist()
-        if len(col) != n:
+        pf = pq.ParquetFile(path, memory_map=True)
+        out = []
+        for batch in pf.iter_batches(batch_size=65_536, columns=["collision_energy_ev"]):
+            try:
+                col = batch.column(0).to_pylist()
+            except Exception:
+                col = [None] * batch.num_rows
+            out.extend(_ce_single(v) for v in col)
+        if len(out) != n:
             return [None] * n
-        return [_ce_single(v) for v in col]
+        return out
     except Exception:
         return [None] * n
 
