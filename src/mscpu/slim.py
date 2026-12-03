@@ -170,3 +170,66 @@ def as_table(S: dict) -> dict:
     }
     assert len(T["key14"]) == n
     return T
+
+
+def load_pool(store: str = "data/slim") -> dict:
+    """R1 pool table (COCONUT + train keys): optional additive read.
+
+    Returns {"keys", "smiles", "masses", "manifest"} where masses[i] is the
+    monoisotopic neutral mass for keys[i] (float, NaN = unknown formula).
+    M262 order contract: masses align to keys BY INDEX, never by length-guess.
+    M254: pool rows carry no spectra -- only key/smiles/mass facts -- so the
+    held-strip (which removes scored structures) covers pool-sourced
+    candidates by key filtering; there is nothing spectral to leak.
+    Absent pool files => empty pool (never fails). Present pool_manifest.json
+    => sha-verified, fail loud on mismatch (tamper/partial write).
+    """
+    empty: dict = {"keys": [], "smiles": {}, "masses": [],
+                   "manifest": None}
+    try:
+        kp = os.path.join(store, "pool_keys.json")
+        sp = os.path.join(store, "pool_smiles.json")
+        fp = os.path.join(store, "pool_formula.f64.zst")
+        if not (os.path.isfile(kp) and os.path.isfile(sp)
+                and os.path.isfile(fp)):
+            return empty
+        mp = os.path.join(store, "pool_manifest.json")
+        manifest = None
+        if os.path.isfile(mp):
+            with open(mp) as f:
+                manifest = json.load(f)
+            want = (manifest or {}).get("files", {})
+            for name in ("pool_keys.json", "pool_smiles.json",
+                         "pool_formula.f64.zst"):
+                digest = want.get(name)
+                if not digest:
+                    continue
+                with open(os.path.join(store, name), "rb") as f:
+                    got = hashlib.sha256(f.read()).hexdigest()
+                if got != digest:
+                    raise ValueError(
+                        "pool table corrupt/tampered: %s sha mismatch "
+                        "(re-run task=pool-build)" % (name,))
+        with open(kp) as f:
+            keys = json.load(f)
+        with open(sp) as f:
+            smiles = json.load(f)
+        if zstd is None:
+            raise RuntimeError("pool loader needs zstandard")
+        with open(fp, "rb") as f:
+            raw = zstd.decompress(f.read())
+        n = len(keys)
+        if len(raw) != 8 * n:
+            raise ValueError("pool formula len %d != 8*keys %d"
+                             % (len(raw), n))
+        masses = nh.frombuffer_le(raw, "d")
+        if len(masses) != n:
+            raise ValueError("pool masses len != keys len")
+        if not isinstance(smiles, dict):
+            raise ValueError("pool_smiles.json must be a {key: smiles} dict")
+        return {"keys": list(keys), "smiles": dict(smiles),
+                "masses": list(masses), "manifest": manifest}
+    except FileNotFoundError:
+        return empty
+    # Note: sha-mismatch / shape errors above fail loud on purpose (M254:
+    # a half-written pool must never board as an empty pool silently).
