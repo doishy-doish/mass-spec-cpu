@@ -2113,7 +2113,12 @@ fn sengine(params: EngineParams) {
                         }
                         // R3 FPPM gate (mirrors fppm_filter: NaN/missing open,
                         // non-empty-keep, unfed/NaN-q/<=0-q/<=0-ppm no-op).
+                        // ORDER mirrors select_task: the analog-pool exclusion
+                        // set is built from the PRE-FPPM candidates; the gate
+                        // filters cand only (pool keeps excluding cut keys).
                         let mut ck = ck;
+                        let cs: std::collections::HashSet<String> =
+                            ck.iter().cloned().collect();
                         if sc.fppm_ppm > 0.0
                             && qnm.is_finite()
                             && qnm > 0.0
@@ -2134,8 +2139,6 @@ fn sengine(params: EngineParams) {
                                 ck = kept;
                             }
                         }
-                        let cs: std::collections::HashSet<String> =
-                            ck.iter().cloned().collect();
                         let pool = boundary::analog_window(
                             &arrays.precs,
                             &arrays.pkeys,
