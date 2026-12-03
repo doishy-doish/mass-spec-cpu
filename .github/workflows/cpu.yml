@@ -340,7 +340,7 @@ jobs:
           name: pool-table-${{ github.run_id }}
           path: data/slim/pool_*
           if-no-files-found: error
-      - name: commit pool table (R1: raw-readable board, like boardkeymap)
+      - name: "commit pool table (R1: raw-readable board, like boardkeymap)"
         if: ${{ inputs.task == 'pool-build' }}
         run: |
           git config user.name "mscpu"
