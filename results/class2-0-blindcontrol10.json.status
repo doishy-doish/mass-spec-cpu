@@ -1,0 +1,33 @@
+STARTED mask=class2 shard=0
+ENGINE-UP ok=True size=11593760 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=37 memavail_mb=14489
+PHASE load rss_mb=6429 memavail_mb=8672
+PHASE split rss_mb=6568 memavail_mb=8523
+PHASE skeys rss_mb=6593 memavail_mb=8499
+PHASE select rss_mb=7318 memavail_mb=7567
+LEAKAUDIT truths=10 skeyset=10 cand=10 pool=0 libspec=0 libmeta=0 subspec=0 submeta=0
+LEAKROW AKFRCUPKULPWMF skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW AZPHGENSDMBXRL skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW BVHWSXUTXHHENL skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW FGEKGQZVGOYSQD skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW HNGJTAXMGZJJTB skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW IKWFONJMXMJADV skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW NJJJCNOCOBCTMU skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW QKFDESXBORWFBK skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW VKTHNHVJXCKCAL skeyset=1 cand=1 pool=0 lib=absent sub=absent
+LEAKROW WIACELRDBTYMFA skeyset=1 cand=1 pool=0 lib=absent sub=absent
+PHASE preload rss_mb=7318 memavail_mb=7567
+PRECOMPUTE-DONE queries=10
+QUERY done=1 of=10
+QUERY done=2 of=10
+QUERY done=3 of=10
+QUERY done=4 of=10
+QUERY done=5 of=10
+QUERY done=6 of=10
+QUERY done=7 of=10
+QUERY done=8 of=10
+QUERY done=9 of=10
+QUERY done=10 of=10
+PHASE subscore rss_mb=1062 memavail_mb=7436
+PHASE write rss_mb=1063 memavail_mb=7436
+DONE n=10
