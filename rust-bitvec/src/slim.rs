@@ -284,6 +284,88 @@ pub fn row_ce(s: &SlimStore, i: usize) -> Option<f64> {
     }
 }
 
+/// R1 pool table (COCONUT + train keys): optional additive read.
+///
+/// Mirror of `slim.load_pool`: keys + first-smiles + monoisotopic mass per
+/// key (None = unknown formula). Masses align to keys BY INDEX (M262);
+/// rows carry no spectra (M254: nothing spectral to leak). Absent pool
+/// files => empty pool (never fails). Present pool_manifest.json =>
+/// sha-verified, fail loud on mismatch. No scoring use (R2).
+pub struct PoolStore {
+    pub keys: Vec<String>,
+    pub smiles: HashMap<String, String>,
+    pub masses: Vec<Option<f64>>,
+}
+
+pub fn load_pool_optional(store: &Path) -> PoolStore {
+    let empty = || PoolStore {
+        keys: Vec::new(),
+        smiles: HashMap::new(),
+        masses: Vec::new(),
+    };
+    let kp = store.join("pool_keys.json");
+    let sp = store.join("pool_smiles.json");
+    let fp = store.join("pool_formula.f64.zst");
+    if !(kp.is_file() && sp.is_file() && fp.is_file()) {
+        return empty();
+    }
+    let mp = store.join("pool_manifest.json");
+    if mp.is_file() {
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(&mp).unwrap_or_else(|e| {
+                panic!("pool manifest unreadable {}: {}", mp.display(), e)
+            }),
+        )
+        .expect("pool manifest is not valid JSON");
+        if let Some(files) = manifest.get("files").and_then(|v| v.as_object()) {
+            for name in [
+                "pool_keys.json",
+                "pool_smiles.json",
+                "pool_formula.f64.zst",
+            ] {
+                if let Some(want) = files.get(name).and_then(|v| v.as_str()) {
+                    let b = fs::read(store.join(name)).unwrap_or_else(|e| {
+                        panic!("pool file missing {}: {}", name, e)
+                    });
+                    if sha_hex(&b) != want {
+                        panic!(
+                            "pool table corrupt/tampered: {} sha mismatch (re-run task=pool-build)",
+                            name
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let keys: Vec<String> = serde_json::from_slice(&fs::read(&kp).unwrap_or_else(|e| {
+        panic!("pool keys unreadable {}: {}", kp.display(), e)
+    }))
+    .expect("pool_keys.json invalid");
+    let smiles: HashMap<String, String> =
+        serde_json::from_slice(&fs::read(&sp).unwrap_or_else(|e| {
+            panic!("pool smiles unreadable {}: {}", sp.display(), e)
+        }))
+        .expect("pool_smiles.json invalid");
+    let masses: Vec<Option<f64>> = dec_f64(&fs::read(&fp).unwrap_or_else(|e| {
+        panic!("pool formula unreadable {}: {}", fp.display(), e)
+    }), "pool_formula")
+        .into_iter()
+        .map(|v| if v.is_nan() { None } else { Some(v) })
+        .collect();
+    if masses.len() != keys.len() {
+        panic!(
+            "pool masses len {} != keys len {}",
+            masses.len(),
+            keys.len()
+        );
+    }
+    PoolStore {
+        keys,
+        smiles,
+        masses,
+    }
+}
+
 fn le_bytes_f64(x: &[f64]) -> Vec<u8> {
     let mut b = Vec::with_capacity(x.len() * 8);
     for v in x {
@@ -555,6 +637,39 @@ mod slim_tests {
         fs::write(&p, b).unwrap();
         let r = std::panic::catch_unwind(|| load_slim(&d));
         assert!(r.is_err(), "tampered file must fail loud");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pool_absent_is_empty_and_round_trip() {
+        // Absent pool files => empty pool, never fails (R1 additive read).
+        let d = tmpdir("poolabsent");
+        let p = load_pool_optional(&d);
+        assert!(p.keys.is_empty() && p.masses.is_empty());
+        // Round trip: keys + smiles + masses align by index (M262).
+        let keys = vec!["K1".to_string(), "K2".to_string()];
+        fs::write(
+            d.join("pool_keys.json"),
+            serde_json::to_string(&keys).unwrap(),
+        )
+        .unwrap();
+        let mut sm = HashMap::new();
+        sm.insert("K1".to_string(), "CCO".to_string());
+        sm.insert("K2".to_string(), "CCN".to_string());
+        fs::write(
+            d.join("pool_smiles.json"),
+            serde_json::to_string(&sm).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            d.join("pool_formula.f64.zst"),
+            enc_raw_f64(&[90.0, f64::NAN]),
+        )
+        .unwrap();
+        let p = load_pool_optional(&d);
+        assert_eq!(p.keys, keys);
+        assert_eq!(p.masses, vec![Some(90.0), None]);
+        assert_eq!(p.smiles.get("K2").map(|s| s.as_str()), Some("CCN"));
         let _ = fs::remove_dir_all(&d);
     }
 }
