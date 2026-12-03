@@ -1,0 +1,3 @@
+STARTED mask=class2 shard=0
+ENGINE-UP ok=True size=11593760 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=30 memavail_mb=15003
