@@ -1359,7 +1359,11 @@ def main() -> None:
                 lib_by_key[str(codes[sk[b]])] = [lib_arr[srt[i]] for i in range(b, e)]
         # key2smi: first occurrence per key (matches groupby().iloc[0])
         _first = nh.unique_first_indices(inv)
-        fidx = [_first[v] for v in codes]
+        # codes[i] <-> int i (unique_with_inverse contract), so first rows
+        # are _first[0..len(codes)). Indexing by code STRINGS (old line)
+        # KeyErrors on every parquet run -- dead since the numpy-cut knobs,
+        # never exercised (parquet probes died in load until Knob A-D).
+        fidx = [_first[i] for i in range(len(codes))]
         key2smi = {str(codes[inv[i]]): str(T["smiles"][int(i)]) for i in fidx}
         # I6: first-occurrence instrument per key + per-query instrument (pool re-rank only).
         key2inst = {str(codes[inv[i]]): str(T["instrument"][int(i)]) for i in fidx}
