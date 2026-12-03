@@ -1105,6 +1105,11 @@ def main() -> None:
             a.mol_rrf = 1
         except Exception:
             pass
+    if "val2x" in (a.out_suffix or ""):
+        try:
+            a.val2x = 1  # VAL2X board-proxy: per-molecule official grading (measure-only)
+        except Exception:
+            pass
     if "tta" in (a.out_suffix or "").lower():
         try:
             a.tta = 1
@@ -1911,6 +1916,14 @@ def main() -> None:
         raise SystemExit("ORACLE-MISUSE: oracle + loss-gate refused (engine partition desyncs truth rank)")
     if _oracle and (getattr(a, "pool_check", 0) or getattr(a, "e2pool", 0) or getattr(a, "r3sel", 0)):
         raise SystemExit("ORACLE-MISUSE: oracle + poolcheck/e2pool/r3sel refused (mirrors need the slim store; oracle needs parquet)")
+    if bool(getattr(a, "val2x", 0)) and bool(getattr(a, "oracle", 0)):
+        raise SystemExit("VAL2X-MISUSE: val2x + oracle refused (staged ranks are per-query; val2x grades per-molecule cells)")
+    if bool(getattr(a, "val2x", 0)) and str(getattr(a, "arm", "blind") or "blind") == "sub":
+        raise SystemExit("VAL2X-MISUSE: val2x + sub refused (sub arm already per-molecule)")
+    if bool(getattr(a, "val2x", 0)) and bool(getattr(a, "mol_rrf", 0)):
+        raise SystemExit("VAL2X-MISUSE: val2x + mol-rrf refused (val2x fuses per-molecule itself; one fusion question at a time)")
+    if bool(getattr(a, "val2x", 0)) and str(getattr(a, "mask", "") or "") not in ("cross", "class2"):
+        raise SystemExit("VAL2X-MISUSE: val2x is cross/class2-only (mask=" + str(getattr(a, "mask", "")) + ")")
     # R3 select parity: engine rebuilds the FULL pre-sword selection
     # (neutral window + FPPM gate over pool tables + analog pool); exact
     # match expected (1.0000). Scoring stays Python's (no substitution).
@@ -2155,6 +2168,50 @@ def main() -> None:
         except Exception as _se:
             print("sub scoring skipped (" + str(_se)[:120] + ")", flush=True)
 
+    # VAL2X (board-proxy: per-molecule RRF fusion of per-spectrum z-lists
+    # grouped by truth key, top-25 SMILES cells, official MRR25 + accepting
+    # MRRall). Measure-only: reads z-lists, reorders nothing per-query.
+    # Truth keys group (molecule_id proxy); no spectra staged, no candidacy
+    # change. Honest (no freebies): cross/class2 holdouts keep held spectra
+    # out of the library; cells are model output only.
+    _val2x_nmol = 0
+    _val2x_mrr_all = 0.0
+    _val2x_mrr25 = 0.0
+    _val2x_hit25 = 0.0
+    _val2x_viol: list = []
+    if bool(getattr(a, "val2x", 0)) and results:
+        try:
+            from collections import defaultdict as _ddvx
+            _vx_by_mol: dict = _ddvx(list)
+            for (_vqi, _vrow, _vplen, _vranked, _vline, _vswap) in results:
+                _vx_by_mol[str(_SE["qkey"][int(_vqi)])].append(list(_vranked or []))
+            _vx_rr_all: list = []
+            _vx_rr25: list = []
+            _vx_hit: list = []
+            for _vmk, _vlists in _vx_by_mol.items():
+                _vfused = M.val2x_fuse_rrf(_vlists)
+                _vg = M.val2x_grade_molecule(_vmk, _vfused, _smi_sub, _sub_bkmap)
+                _vx_rr_all.append(float(_vg.get("rr_all", 0.0)))
+                _vx_rr25.append(float(_vg.get("rr25", 0.0)))
+                _vx_hit.append(1.0 if float(_vg.get("rr25", 0.0)) > 0 else 0.0)
+                _val2x_viol.extend(list(_vg.get("violations", []) or []))
+            _val2x_nmol = len(_vx_by_mol)
+            if _vx_rr_all:
+                _val2x_mrr_all = float(sum(_vx_rr_all) / len(_vx_rr_all))
+                _val2x_mrr25 = float(sum(_vx_rr25) / len(_vx_rr25))
+                _val2x_hit25 = float(sum(_vx_hit) / len(_vx_hit))
+            print("VAL2X molecules=" + str(_val2x_nmol) + " mrr_all=" + ("%.4f" % _val2x_mrr_all)
+                  + " mrr25=" + ("%.4f" % _val2x_mrr25) + " hit25=" + ("%.4f" % _val2x_hit25)
+                  + " violations=" + str(len(_val2x_viol)), flush=True)
+            if _val2x_nmol == 0:
+                raise SystemExit("VAL2X scored 0 molecules -- the stage measured nothing; fail loud")
+            if _val2x_viol:
+                raise SystemExit("VAL2X submission INVALID violations=" + str(len(_val2x_viol)) + " e.g. " + str(_val2x_viol[0])[:160] + " -- fail loud, never ship blind")
+        except SystemExit:
+            raise
+        except Exception as _ve:
+            print("val2x scoring skipped (" + str(_ve)[:120] + ")", flush=True)
+
     _audit_phase("subscore")
     preds: dict = {}
     rrs: dict = {v: [] for v in VARIANTS + ["cons"]}
@@ -2340,6 +2397,12 @@ def main() -> None:
             "hit1_cascade": _avg([r == 1.0 for r in rrs["cascade"]]),
             "hit25_cascade": _avg([r > 0 for r in rrs["cascade"]]),
             "mol_rrf": bool(_mol_on),
+            "val2x": bool(getattr(a, "val2x", 0)),
+            "val2x_nmol": int(_val2x_nmol),
+            "val2x_mrr_all": float(_val2x_mrr_all),
+            "val2x_mrr25": float(_val2x_mrr25),
+            "val2x_hit25": float(_val2x_hit25),
+            "val2x_violations": list(_val2x_viol),
             "sub_arm": bool(str(getattr(a, "arm", "blind") or "blind") == "sub"),
             "mrr_sub_z": (float(_sub_mrr) if _sub_mrr is not None else None),
             "mrr_sub_board": (float(_sub_mrr_board) if "_sub_mrr_board" in dir() else None),
