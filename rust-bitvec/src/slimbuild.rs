@@ -800,10 +800,10 @@ mod pool_tests {
     fn mono_tokenizer_mirrors_findall() {
         // "CCl4" = C + Cl4 (two-letter element wins); "NaCl" = Na + Cl.
         let a = formula_mass_f64("CCl4").expect("parses");
-        let b = 12.0 + 34.968852682 * 4.0;
+        let b: f64 = 12.0 + 34.968852682 * 4.0;
         assert_eq!(a.to_bits(), b.to_bits());
         let c = formula_mass_f64("NaCl").expect("parses");
-        let d = 22.9897692809 + 34.968852682;
+        let d: f64 = 22.9897692809 + 34.968852682;
         assert_eq!(c.to_bits(), d.to_bits());
     }
 

@@ -2125,10 +2125,10 @@ fn sengine(params: EngineParams) {
                                 .collect();
                             let flags = boundary::fppm_mask(qnm, sc.fppm_ppm, &ms);
                             let kept: Vec<String> = ck
-                                .into_iter()
-                                .zip(flags.into_iter())
-                                .filter(|(_, keep)| *keep)
-                                .map(|(k, _)| k)
+                                .iter()
+                                .zip(flags.iter())
+                                .filter(|(_, keep)| **keep)
+                                .map(|(k, _)| k.clone())
                                 .collect();
                             if !kept.is_empty() {
                                 ck = kept;
