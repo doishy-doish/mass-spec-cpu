@@ -38,6 +38,9 @@ def reciprocal_rank_board(truth_board_key, board_keys, k=K) -> float:
     rank_u = position (1-based, RAW list positions — dups/empties/invalids
     consume slots) of the first guess whose board-key (RDKit tautomer canon
     -> InChIKey14) equals the truth board-key. 0 if none within k.
+    SUPERSEDED by reciprocal_rank_official (E92): the official code strips
+    empties BEFORE ranking, so empties do NOT consume slots. Kept for
+    historical sub-arm receipts only; new grading uses the official fn.
     Callers map cell SMILES through the boardkey exception map first
     (absent => identity); filed pipelines sanitize, so filed rows score
     identically under legacy and board semantics.
@@ -49,6 +52,34 @@ def reciprocal_rank_board(truth_board_key, board_keys, k=K) -> float:
             break
         if c and c == truth_board_key:
             return 1.0 / (i + 1)
+    return 0.0
+
+
+def reciprocal_rank_official(truth_key, cell, k=K, gate=None, canon=None):
+    """Verbatim port of metric/casmi-mean-reciprocal-rank (E92).
+
+    cell: raw ';'-joined submission cell. Empties are stripped BEFORE
+    ranking; every surviving entry consumes a rank slot whether it is a
+    duplicate, unparsable, or fails the formula gate. First canon-match
+    wins 1.0/rank. gate(g)->bool (default: always True);
+    canon(g)->key (default: identity; production passes the RDKit
+    tautomer-canon boardkey map).
+    """
+    if not truth_key:
+        return 0.0
+    if not isinstance(cell, str):
+        return 0.0
+    parsed = [c.strip() for c in cell.split(";")]
+    parsed = [c for c in parsed if c]
+    g = gate or (lambda _: True)
+    c14 = canon or (lambda s: s)
+    for rank, guess in enumerate(parsed, start=1):
+        if rank > k:
+            break
+        if not g(guess):
+            continue
+        if c14(guess) == truth_key:
+            return 1.0 / rank
     return 0.0
 
 
