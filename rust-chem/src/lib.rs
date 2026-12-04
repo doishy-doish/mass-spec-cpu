@@ -524,6 +524,106 @@ pub fn explained_frac(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64) -> f6
     }
 }
 
+/// E178 knowledge tables: common neutral losses (name, exact neutral mass Da).
+/// Highest knowledge-per-byte in the lane: exact masses turn loss-matching
+/// into arithmetic. Rearrangements the bond-cut enumeration cannot produce.
+pub const KNOWLEDGE_LOSSES: [(&str, f64); 17] = [
+    ("H2O", 18.01056468403),
+    ("NH3", 17.02654910112),
+    ("CO", 27.99491461957),
+    ("CO2", 43.98982923914),
+    ("CH3OH", 32.02621474849),
+    ("C2H4", 28.03130012892),
+    ("HCN", 27.01089903666),
+    ("HCOOH", 46.00547930360),
+    ("CH3COOH", 60.02112936806),
+    ("SO3", 79.95681503311),
+    ("H3PO4", 97.97689557339),
+    ("HF", 20.00622823564),
+    ("HCl", 35.97667771423),
+    ("C6H6", 78.04695019338),
+    ("C7H7-tropylium", 91.05477522561),
+    ("C2H2O-ketene", 42.01056468403),
+    ("CH2O", 30.01056468403),
+];
+
+/// E178 diagnostic ions (nominal m/z -> formula, exact ion mass Da):
+/// mined motifs 77/79/91/93/105/119 (aromatic chemistry).
+pub const DIAG_IONS: [(i64, &str, f64); 6] = [
+    (77, "C6H5", 77.03912516115),
+    (79, "C6H7", 79.05477522561),
+    (91, "C7H7", 91.05477522561),
+    (93, "C6H5O", 93.03403978072),
+    (105, "C7H5O", 105.03403978072),
+    (119, "C8H7O", 119.04968984518),
+];
+
+/// E178 bond dissociation priors (kJ/mol): lower = easier break. Tabular only,
+/// no fitting; weights candidate cleavages once the tree scorer wires up.
+pub const BDE_PRIORS: [(&str, f64); 15] = [
+    ("C-C", 346.0), ("C=C", 614.0), ("C#C", 839.0), ("C-H", 413.0),
+    ("C-O", 358.0), ("C=O", 799.0), ("C-N", 305.0), ("C=N", 615.0),
+    ("O-H", 463.0), ("N-H", 391.0), ("C-S", 259.0), ("C-F", 485.0),
+    ("C-Cl", 327.0), ("C-Br", 276.0), ("arom", 400.0),
+];
+
+/// E178 SIRIUS-lite tree score: explained-intensity fraction minus the
+/// unexplained penalty (E108-C3 absence-as-evidence). Vacuous -> 0.0.
+/// Pure (no I/O, no globals); property-tested below. NOT wired to scoring yet.
+pub fn tree_score(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64, w_unex: f64) -> f64 {
+    if frags.is_empty() || qmz.is_empty() {
+        return 0.0;
+    }
+    let mut hit_w = 0.0;
+    let mut tot_w = 0.0;
+    for (m, w) in qmz.iter().zip(qw.iter()) {
+        tot_w += *w;
+        let mut hit = false;
+        for f in frags {
+            if (*m - *f).abs() <= tol_da {
+                hit = true;
+                break;
+            }
+        }
+        if hit {
+            hit_w += *w;
+        }
+    }
+    if tot_w <= 0.0 {
+        return 0.0;
+    }
+    let expl = hit_w / tot_w;
+    expl - w_unex * (1.0 - expl)
+}
+
+/// E178 neutral-loss match: intensity fraction of query peaks explained as
+/// (precursor - known loss) within tolerance. NOT wired to scoring yet.
+pub fn loss_bonus(qmz: &[f64], qw: &[f64], prec: f64, tol_da: f64) -> f64 {
+    if qmz.is_empty() || !(prec > 0.0) {
+        return 0.0;
+    }
+    let mut hit_w = 0.0;
+    let mut tot_w = 0.0;
+    for (m, w) in qmz.iter().zip(qw.iter()) {
+        tot_w += *w;
+        let mut hit = false;
+        for (_, lm) in KNOWLEDGE_LOSSES {
+            if (*m - (prec - lm)).abs() <= tol_da {
+                hit = true;
+                break;
+            }
+        }
+        if hit {
+            hit_w += *w;
+        }
+    }
+    if tot_w <= 0.0 {
+        0.0
+    } else {
+        hit_w / tot_w
+    }
+}
+
 /// Neural fingerprint channel, method-light (no learned weights).
 /// Deterministic spectrum -> bits: each query peak votes for bits derived
 /// from (a) its m/z bin, (b) its neutral-loss bin (prec - mz), (c) the
@@ -743,5 +843,33 @@ mod tests {
         let (a0, b0, c0) = lgbm_scores(0.0, 0.0, 0.0, 0.0, 0.0);
         let (a1, b1, c1) = lgbm_scores(1.0, 1.0, 1.0, 1.0, 1.0);
         assert!(a1 > a0 && b1 > b0 && c1 > c0);
+    }
+
+    #[test]
+    fn tree_score_monotone_and_penalized() {
+        let frags = vec![91.0548, 77.0391];
+        let qmz = vec![91.0548, 77.0391, 200.0];
+        let qw = vec![1.0, 0.6, 0.2];
+        let a = tree_score(&qmz, &qw, &frags, 0.02, 0.3);
+        let b = tree_score(&[200.0], &[0.2], &frags, 0.02, 0.3);
+        assert!(a > b); // more explained wins
+        let c = tree_score(&qmz, &[1.0, 0.6, 0.6], &frags, 0.02, 0.3);
+        assert!(c < a); // extra unexplained demotes
+        assert_eq!(tree_score(&[], &[], &frags, 0.02, 0.3), 0.0);
+        assert_eq!(tree_score(&qmz, &qw, &[], 0.02, 0.3), 0.0);
+    }
+
+    #[test]
+    fn loss_tables_exact_and_bonus() {
+        // H2O / CO / tropylium exact masses
+        assert!((KNOWLEDGE_LOSSES[0].1 - 18.01056468403).abs() < 1e-9);
+        assert!((KNOWLEDGE_LOSSES[2].1 - 27.99491461957).abs() < 1e-9);
+        assert!((KNOWLEDGE_LOSSES[14].1 - 91.05477522561).abs() < 1e-9);
+        // prec 200, H2O loss -> 181.98943531597 explained, other peak not
+        let prec = 200.0;
+        let qmz = vec![prec - 18.01056468403, 150.0];
+        let lb = loss_bonus(&qmz, &[1.0, 1.0], prec, 0.02);
+        assert!((lb - 0.5).abs() < 1e-9);
+        assert_eq!(loss_bonus(&[], &[], prec, 0.02), 0.0);
     }
 }
