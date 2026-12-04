@@ -1,0 +1,8 @@
+RED
+no output file (looked for results/class2-0-t2fpw2.json)
+sidecar started=True precompute=False sigterm=False
+orderly preflight stop with no output - deterministic env/config refusal, do NOT retry, fix the cause
+PHASE preflight rss_mb=36 memavail_mb=14604
+PHASE load rss_mb=6429 memavail_mb=8285
+PHASE split rss_mb=6565 memavail_mb=8201
+PHASE skeys rss_mb=6591 memavail_mb=8194
