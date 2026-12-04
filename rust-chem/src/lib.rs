@@ -567,6 +567,18 @@ pub const BDE_PRIORS: [(&str, f64); 15] = [
     ("C-Cl", 327.0), ("C-Br", 276.0), ("arom", 400.0),
 ];
 
+/// P5 motif vocab v1 (E168 seed): mined singles+pairs + E178 diag ions +
+/// loss gaps. Counts are votes, not embeddings. Group-SELFIES validity +
+/// exact-reconstruction gate owed on clean fp (Bit-4b). DATA ONLY here,
+/// no decoder wiring.
+pub const MOTIF_SINGLES: [i32; 20] = [
+    77, 79, 91, 93, 95, 121, 109, 82, 119, 107,
+    122, 110, 94, 81, 105, 84, 106, 96, 117, 80,
+];
+pub const MOTIF_DIAG: [i32; 6] = [77, 79, 91, 93, 105, 119];
+/// Loss-gap names resolve against KNOWLEDGE_LOSSES at test time (no dup masses).
+pub const MOTIF_LOSS_GAPS: [&str; 7] = ["H2O", "NH3", "CO", "CO2", "CH2O", "C2H4", "HCN"];
+
 /// E178 SIRIUS-lite tree score: explained-intensity fraction minus the
 /// unexplained penalty (E108-C3 absence-as-evidence). Vacuous -> 0.0.
 /// Pure (no I/O, no globals); property-tested below. NOT wired to scoring yet.
@@ -871,5 +883,21 @@ mod tests {
         let lb = loss_bonus(&qmz, &[1.0, 1.0], prec, 0.02);
         assert!((lb - 0.5).abs() < 1e-9);
         assert_eq!(loss_bonus(&[], &[], prec, 0.02), 0.0);
+    }
+
+    #[test]
+    fn motif_vocab_consistent_with_knowledge() {
+        // Every diag ion is a mined single (subset property, worker-verified);
+        // every loss-gap name resolves in KNOWLEDGE_LOSSES (no dup masses).
+        for d in MOTIF_DIAG {
+            assert!(MOTIF_SINGLES.contains(&d), "diag {} not in singles", d);
+        }
+        for g in MOTIF_LOSS_GAPS {
+            assert!(
+                KNOWLEDGE_LOSSES.iter().any(|(n, _)| *n == g),
+                "loss gap {} missing from KNOWLEDGE_LOSSES",
+                g
+            );
+        }
     }
 }
