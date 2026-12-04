@@ -32,7 +32,7 @@
 //!     -> {"ranked": {variant: [keys<=25]}, "pools": n}
 //! Progress heartbeats go to stderr (the launcher forwards them).
 
-use chem::{cleavage_masses, entropy_grade, explained_frac, fp_predict_bits, lgbm_scores, morgan_bits_2048, parse_smiles, spectral_entropy_info, tanimoto as chem_tanimoto};
+use chem::{cleavage_masses, entropy_grade, explained_frac, fp_predict_bits, lgbm_scores, morgan_bits_2048, parse_smiles, spectral_entropy_info, tanimoto as chem_tanimoto, tree_score, KNOWLEDGE_LOSSES};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
@@ -75,10 +75,10 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 28] = [
+const VARIANTS: [&str; 29] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
-    "nrrf", "ibncos", "ibnent", "ibn",
+    "nrrf", "ibncos", "ibnent", "ibn", "tree",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -1476,6 +1476,25 @@ fn cleavage_score(qmz: &[f64], qw: &[f64], smiles: &str) -> f64 {
     explained_frac(qmz, qw, &frags, 0.02)
 }
 
+/// P2 tree channel (E178): tree_score over cleavage frags ∪ {prec − known loss}.
+/// Single coherent score, no weights. Vacuous -> 0.0. NOT fused anywhere yet
+/// (standalone ranked variant, like gate/ent/libce).
+fn tree_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
+    let mut all = cleavage_masses(smiles);
+    if prec > 0.0 {
+        for (_, lm) in KNOWLEDGE_LOSSES {
+            let m = prec - lm;
+            if m > 0.0 {
+                all.push(m);
+            }
+        }
+    }
+    if all.is_empty() {
+        return 0.0;
+    }
+    tree_score(qmz, qw, &all, 0.02, 0.3)
+}
+
 /// Neural-fp-lite score: QUARANTINED 2026-11-24 (Gemini audit, upheld).
 /// Predicted bits hash mz/loss/nm/prec STRINGS into 2048 bits; candidate Morgan
 /// bits hash 2D atom NEIGHBORHOODS. Same FNV function, different vocabularies:
@@ -2563,6 +2582,7 @@ fn sengine(params: EngineParams) {
                 // fp LIVE when weights are loaded (trained MLP), else zeros.
                 let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
                 let mut vcleav = Vec::with_capacity(cands.len());
+                let mut vtree = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
                 let mut ventw = Vec::with_capacity(cands.len());
                 let mut vlgbma = Vec::with_capacity(cands.len());
@@ -2577,6 +2597,7 @@ fn sengine(params: EngineParams) {
                     };
                     let es = entropy_grade(vgate[ci], qent_exp);
                     vcleav.push(cs);
+                    vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
                     vfp.push(fs);
                     ventw.push(es);
                     let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
@@ -2585,6 +2606,7 @@ fn sengine(params: EngineParams) {
                     vlgbmc.push(lc);
                 }
                 cols.insert("cleav".to_string(), vcleav);
+                cols.insert("tree".to_string(), vtree);
                 cols.insert("fp".to_string(), vfp);
                 cols.insert("entw".to_string(), ventw);
                 cols.insert("lgbma".to_string(), vlgbma);
@@ -2941,6 +2963,7 @@ fn sengine(params: EngineParams) {
             .map(|m| fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec)));
         let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
         let mut vcleav = Vec::with_capacity(cands.len());
+        let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
         let mut ventw = Vec::with_capacity(cands.len());
         let mut vlgbma = Vec::with_capacity(cands.len());
@@ -2955,6 +2978,7 @@ fn sengine(params: EngineParams) {
             };
             let es = entropy_grade(vgate[ci], qent_exp);
             vcleav.push(cs);
+            vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
             vfp.push(fs);
             ventw.push(es);
             let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
@@ -2963,6 +2987,7 @@ fn sengine(params: EngineParams) {
             vlgbmc.push(lc);
         }
         cols.insert("cleav".to_string(), vcleav);
+        cols.insert("tree".to_string(), vtree);
         cols.insert("fp".to_string(), vfp);
         cols.insert("entw".to_string(), ventw);
         cols.insert("lgbma".to_string(), vlgbma);
@@ -3282,6 +3307,17 @@ mod engine_tests {
         assert_eq!(fc.get("O"), Some(&1));
         assert_eq!(fc.get("H"), Some(&6));
         assert_eq!(formula_counts(""), None);
+    }
+
+    #[test]
+    fn tree_channel_explains_loss_without_frags() {
+        // Empty SMILES -> no cleavage frags; the H2O-loss peak must still
+        // explain half the intensity (mirror-traced in worker: 0.35 exact).
+        let qmz = vec![200.0 - 18.01056468403, 150.0];
+        let qw = vec![1.0, 1.0];
+        let s = tree_channel(&qmz, &qw, 200.0, "");
+        assert!((s - 0.35).abs() < 1e-9);
+        assert_eq!(tree_channel(&[], &[], 200.0, ""), 0.0);
     }
 
     #[test]
@@ -3718,9 +3754,10 @@ mod engine_tests {
 
     #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 28);
+        assert_eq!(VARIANTS.len(), 29);
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
+        assert!(VARIANTS.contains(&"tree"));
         assert!(VARIANTS.contains(&"ibncos"));
         assert!(VARIANTS.contains(&"ibnent"));
     }
