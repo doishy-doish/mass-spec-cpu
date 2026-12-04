@@ -75,10 +75,10 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 30] = [
+const VARIANTS: [&str; 31] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
-    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax",
+    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -1661,6 +1661,30 @@ const NRRF_MEMBERS: [(&str, f64); 6] = [
     ("stein", 0.25),
 ];
 
+/// SELRANK selection channel: per-candidate best (min) rank across computed
+/// members. Rank-space, parameter-free: surfaces each query's best member
+/// directly (the oracle wins table). Score = -(best rank) so the shared
+/// descending loop ranks rank-1 first; all-missing stays NaN.
+fn selrank_scores(members: &[&[f64]], n: usize) -> Vec<f64> {
+    let ranks: Vec<Vec<f64>> = members.iter().map(|m| rank_min_desc(m)).collect();
+    (0..n)
+        .map(|i| {
+            let mut best = f64::NAN;
+            for r in ranks.iter() {
+                let v = r[i];
+                if !v.is_nan() && (best.is_nan() || v < best) {
+                    best = v;
+                }
+            }
+            if best.is_nan() {
+                f64::NAN
+            } else {
+                -best
+            }
+        })
+        .collect()
+}
+
 /// SELMAX selection channel (selection wall): per-candidate max over
 /// standardized computed members. Retrieval channels excluded by design; no
 /// truth, no priors, no weights. NaN-safe: missing channels (all-NaN)
@@ -1880,6 +1904,8 @@ fn fuse_rank(
     // (all-NaN) contribute nothing; partial channels use available values.
     // SELMAX call site (fn above; members borrowed, ranked by shared loop).
     let selmax = selmax_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
+    // SELRANK call site (rank-space best-member surfacing).
+    let selrank = selrank_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
     let named: Vec<(&str, &[f64])> = vec![
         ("lib", lib),
         ("analog", analog),
@@ -1910,6 +1936,7 @@ fn fuse_rank(
         ("ibn", ibn),
         ("tree", tree),
         ("selmax", &selmax),
+        ("selrank", &selrank),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -3902,12 +3929,29 @@ mod engine_tests {
     }
 
     #[test]
+    fn selrank_best_member_surfaces() {
+        // Mirror-traced (scratch/gen/selrank-mirror.json): every candidate is
+        // some member's top pick, so all score -1.0 (best rank 1); the
+        // all-missing candidate stays NaN (ranked as missing downstream).
+        let cleav = vec![0.9, 0.1, 0.5, f64::NAN];
+        let lgbm = vec![0.2, 0.9, 0.5, f64::NAN];
+        let nrrf = vec![0.3, 0.4, 0.5, f64::NAN];
+        let s = selrank_scores(&[&cleav, &lgbm, &nrrf], 4);
+        assert_eq!(s.len(), 4);
+        for i in 0..3 {
+            assert!((s[i] - -1.0).abs() < 1e-12, "cand{} scores -1, got {}", i, s[i]);
+        }
+        assert!(s[3].is_nan(), "all-missing stays NaN, got {}", s[3]);
+    }
+
+    #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 30);
+        assert_eq!(VARIANTS.len(), 31);
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
         assert!(VARIANTS.contains(&"tree"));
         assert!(VARIANTS.contains(&"selmax"));
+        assert!(VARIANTS.contains(&"selrank"));
         assert!(VARIANTS.contains(&"ibncos"));
         assert!(VARIANTS.contains(&"ibnent"));
     }
