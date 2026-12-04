@@ -1495,6 +1495,80 @@ fn tree_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
     tree_score(qmz, qw, &all, 0.02, 0.3)
 }
 
+/// P4 Hungarian assignment (E171): optimal peak<->frag matching condiment.
+/// Square min-assignment via Kuhn-Munkres potentials, O(n^3), n<=32.
+/// Cost matrix is row-major n*n; dummy dropout columns are padded by the
+/// caller at fixed cost so chimeric noise stays unmatched. Pure, no alloc
+/// beyond fixed stacks. Returns total minimum cost. NO VARIANTS wiring in
+/// this bit (engine fn only, A/B owed later).
+pub fn hungarian_total(cost: &[Vec<f64>]) -> f64 {
+    let n = cost.len();
+    if n == 0 {
+        return 0.0;
+    }
+    debug_assert!(n <= 32, "hungarian: shortlist only");
+    for row in cost {
+        debug_assert_eq!(row.len(), n);
+    }
+    let mut u = [0.0f64; 33];
+    let mut v = [0.0f64; 33];
+    let mut p = [0usize; 33];
+    let mut way = [0usize; 33];
+    for i in 1..=n {
+        p[0] = i;
+        let mut j0 = 0usize;
+        let mut minv = [f64::INFINITY; 33];
+        let mut used = [false; 33];
+        loop {
+            used[j0] = true;
+            let i0 = p[j0];
+            let mut delta = f64::INFINITY;
+            let mut j1 = 0usize;
+            for j in 1..=n {
+                if !used[j] {
+                    let cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+                    if cur < minv[j] {
+                        minv[j] = cur;
+                        way[j] = j0;
+                    }
+                    if minv[j] < delta {
+                        delta = minv[j];
+                        j1 = j;
+                    }
+                }
+            }
+            for j in 0..=n {
+                if used[j] {
+                    u[p[j]] += delta;
+                    v[j] -= delta;
+                } else {
+                    minv[j] -= delta;
+                }
+            }
+            j0 = j1;
+            if p[j0] == 0 {
+                break;
+            }
+        }
+        loop {
+            let j1 = way[j0];
+            p[j0] = p[j1];
+            j0 = j1;
+            if j0 == 0 {
+                break;
+            }
+        }
+    }
+    let mut total = 0.0;
+    for j in 1..=n {
+        let i = p[j];
+        if i > 0 {
+            total += cost[i - 1][j - 1];
+        }
+    }
+    total
+}
+
 /// Neural-fp-lite score: QUARANTINED 2026-11-24 (Gemini audit, upheld).
 /// Predicted bits hash mz/loss/nm/prec STRINGS into 2048 bits; candidate Morgan
 /// bits hash 2D atom NEIGHBORHOODS. Same FNV function, different vocabularies:
@@ -3318,6 +3392,21 @@ mod engine_tests {
         let s = tree_channel(&qmz, &qw, 200.0, "");
         assert!((s - 0.35).abs() < 1e-9);
         assert_eq!(tree_channel(&[], &[], 200.0, ""), 0.0);
+    }
+
+    #[test]
+    fn hungarian_classic_275_and_empty_zero() {
+        // Classic 4x4 assignment optimum is 275 (mirror-traced in worker);
+        // empty matrix is 0.0. Engine fn only, no wiring in this bit.
+        let c = vec![
+            vec![90.0, 75.0, 75.0, 80.0],
+            vec![35.0, 85.0, 55.0, 65.0],
+            vec![125.0, 95.0, 90.0, 105.0],
+            vec![45.0, 110.0, 95.0, 115.0],
+        ];
+        assert!((hungarian_total(&c) - 275.0).abs() < 1e-9);
+        let e: Vec<Vec<f64>> = vec![];
+        assert_eq!(hungarian_total(&e), 0.0);
     }
 
     #[test]
