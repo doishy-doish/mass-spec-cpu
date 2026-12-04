@@ -261,3 +261,31 @@ def test_dummy_pool_mass_wall():
 
     hits = _wall("pool-mass-window", _mask)
     assert hits >= 0, "hits=%r" % (hits,)
+
+
+def test_dummy_tree_rrs_wall():
+    # P2 tree channel: rrs assembly + mrr must be vacuous-safe with the new key.
+    # Contract: engine rows missing "tree" score 0.0 (row.get default); present
+    # keys average normally. Mirrors run.py assembly exactly (row.get + _avg).
+    r = random.Random(SEED)
+    keys = ["k%04d" % i for i in range(200)]
+
+    def _asm():
+        tree_col = []
+        gate_col = []
+        for i, k in enumerate(keys):
+            row = {"gate": 1.0 if i % 2 == 0 else 0.0}
+            if i % 3 != 0:
+                row["tree"] = r.random()
+            gate_col.append(row.get("gate", 0.0))
+            tree_col.append(row.get("tree", 0.0))
+        return tree_col, gate_col
+
+    tree_col, gate_col = _wall("tree-rrs-assemble", _asm)
+    assert len(tree_col) == 200 and len(gate_col) == 200, \
+        "len %d/%d" % (len(tree_col), len(gate_col))
+    missing = sum(1 for i in range(200) if i % 3 == 0)
+    zeros = sum(1 for x in tree_col if x == 0.0)
+    assert zeros == missing, "vacuous default broke: zeros=%d missing=%d" % (zeros, missing)
+    mrr = sum(tree_col) / len(tree_col)
+    assert 0.0 <= mrr <= 1.0, "mrr insane %r" % (mrr,)
