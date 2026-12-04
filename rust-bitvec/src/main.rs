@@ -1736,6 +1736,7 @@ fn fuse_rank(
     let ibncos = col("ibncos"); // IBN modified-cosine (greedy shift-min), standalone
     let ibnent = col("ibnent"); // IBN Li-et-al entropy similarity, standalone
     let ibn = col("ibn"); // IBN fused 0.55*cos+0.45*ent, standalone
+    let tree = col("tree"); // P2 tree-scorer: standalone ranked variant (Bit-2 cols)
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
     let lgbmb = col("lgbmb");
@@ -1871,6 +1872,7 @@ fn fuse_rank(
         ("ibncos", ibncos),
         ("ibnent", ibnent),
         ("ibn", ibn),
+        ("tree", tree),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
