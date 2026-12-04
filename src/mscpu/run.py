@@ -32,7 +32,7 @@ from . import nh
 
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
             "ibncos", "ibnent", "ibn",
-            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "nrrf"]
+            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "nrrf", "tree"]
 
 # CONSENSUS (parallel poll, 2026-11-25, weighted 2026-12-02): weighted RRF
 # across the six orthogonal computed evidence axes. Scoring only â the pool
@@ -2353,6 +2353,7 @@ def main() -> None:
             "mrr_pure": _avg(rrs["pure"]),
             "mrr_libce": _avg(rrs["libce"]), "mrr_ent": _avg(rrs["ent"]),
             "mrr_gate": _avg(rrs["gate"]),
+            "mrr_tree": _avg(rrs.get("tree", [])),
             "mrr_cleav": _avg(rrs.get("cleav", [])),
             "mrr_fp": _avg(rrs.get("fp", [])),
             "mrr_entw": _avg(rrs.get("entw", [])),
