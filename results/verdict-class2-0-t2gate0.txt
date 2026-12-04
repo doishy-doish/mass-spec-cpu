@@ -1,0 +1,8 @@
+RED
+no output file (looked for results/class2-0-t2gate0.json)
+sidecar started=True precompute=False sigterm=False
+orderly preflight stop with no output - deterministic env/config refusal, do NOT retry, fix the cause
+PHASE preflight rss_mb=36 memavail_mb=14205
+PHASE load rss_mb=6428 memavail_mb=8283
+PHASE split rss_mb=6565 memavail_mb=8177
+PHASE skeys rss_mb=6590 memavail_mb=8153
