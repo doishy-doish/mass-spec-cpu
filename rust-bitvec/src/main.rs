@@ -75,10 +75,10 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 29] = [
+const VARIANTS: [&str; 30] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
-    "nrrf", "ibncos", "ibnent", "ibn", "tree",
+    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -1661,6 +1661,36 @@ const NRRF_MEMBERS: [(&str, f64); 6] = [
     ("stein", 0.25),
 ];
 
+/// SELMAX selection channel (selection wall): per-candidate max over
+/// standardized computed members. Retrieval channels excluded by design; no
+/// truth, no priors, no weights. NaN-safe: missing channels (all-NaN)
+/// contribute nothing; partial channels use available values.
+fn selmax_scores(members: &[&[f64]], n: usize) -> Vec<f64> {
+    let zs: Vec<Vec<f64>> = members
+        .iter()
+        .map(|m| {
+            let v: Vec<f64> = m.iter().cloned().filter(|x| !x.is_nan()).collect();
+            let mean = v.iter().sum::<f64>() / v.len().max(1) as f64;
+            let var = v.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>()
+                / v.len().max(1).saturating_sub(1).max(1) as f64;
+            let s = var.sqrt() + 1e-9;
+            m.iter().map(|x| if x.is_nan() { f64::NAN } else { (x - mean) / s }).collect()
+        })
+        .collect();
+    (0..n)
+        .map(|i| {
+            let mut best = f64::NAN;
+            for z in zs.iter() {
+                let val = z[i];
+                if !val.is_nan() && (best.is_nan() || val > best) {
+                    best = val;
+                }
+            }
+            best
+        })
+        .collect()
+}
+
 fn nrrf_scores(cols: &HashMap<String, Vec<f64>>, n: usize, fp_live: bool) -> Vec<f64> {
     let nan = vec![f64::NAN; n];
     let col = |c: &str| -> &[f64] { cols.get(c).map(Vec::as_slice).unwrap_or(&nan) };
@@ -1844,6 +1874,12 @@ fn fuse_rank(
     // nrrf: sharp neural consensus (E64) — computed here from the borrowed
     // channels, ranked by the shared loop below like every other variant.
     let nrrf = nrrf_scores(cols, n, fw.fp_weights.is_some());
+    // SELMAX (selection wall): per-candidate max over standardized computed
+    // members (cleav/entw/lgbma/lgbmb/lgbmc/nrrf). Retrieval channels excluded
+    // by design; no truth, no priors, no weights. NaN-safe: missing channels
+    // (all-NaN) contribute nothing; partial channels use available values.
+    // SELMAX call site (fn above; members borrowed, ranked by shared loop).
+    let selmax = selmax_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
     let named: Vec<(&str, &[f64])> = vec![
         ("lib", lib),
         ("analog", analog),
@@ -1873,6 +1909,7 @@ fn fuse_rank(
         ("ibnent", ibnent),
         ("ibn", ibn),
         ("tree", tree),
+        ("selmax", &selmax),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -3844,11 +3881,33 @@ mod engine_tests {
     }
 
     #[test]
+    fn selmax_mirror_and_nan_skip() {
+        // Mirror-traced in worker (scratch/gen/selmax-mirror.json): partial
+        // channels contribute where present, all-NaN channels are skipped.
+        let cleav = vec![0.9, 0.1, 0.05, 0.2];
+        let partial = vec![0.5, f64::NAN, 0.1, 0.3];
+        let dead = vec![f64::NAN; 4];
+        let nrrf = vec![0.3, 0.4, 0.05, 0.9];
+        let s = selmax_scores(&[&cleav, &partial, &dead, &nrrf], 4);
+        let exp = [1.481, -0.035, -0.662, 1.366];
+        for i in 0..4 {
+            assert!((s[i] - exp[i]).abs() < 1e-3, "selmax[{}]={} vs {}", i, s[i], exp[i]);
+        }
+        let mut ord: Vec<usize> = (0..4).collect();
+        ord.sort_by(|&a, &b| s[b].partial_cmp(&s[a]).unwrap());
+        assert_eq!(ord, vec![0, 3, 1, 2]);
+        // all-missing candidate stays NaN (ranked as missing downstream)
+        let allnan = selmax_scores(&[&dead, &dead], 4);
+        assert!(allnan.iter().all(|x| x.is_nan()));
+    }
+
+    #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 29);
+        assert_eq!(VARIANTS.len(), 30);
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
         assert!(VARIANTS.contains(&"tree"));
+        assert!(VARIANTS.contains(&"selmax"));
         assert!(VARIANTS.contains(&"ibncos"));
         assert!(VARIANTS.contains(&"ibnent"));
     }
