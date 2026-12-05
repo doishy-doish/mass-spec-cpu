@@ -1748,8 +1748,9 @@ fn zscore(xs: &[f64]) -> Vec<f64> {
 
 // E64 cross-bench port (alex-0488 CUSTOM: w_top=0.25, w_mid=0.75, RRF
 // offset 3.0): sharp-offset neural RRF consensus. Baseline = weighted RRF-60
-// over the cons members (same members + weights as Python consensus_list:
-// cleav 4 / analog 2 / mass 1 / gate+entw 0.5 / stein 0.25); neural = fp
+// over NRRF members (E64 cons weights + P4 hungarian assignment evidence:
+// cleav 4 / analog+hung 2 / mass 1 / gate+entw 0.5 / stein 0.25; engine-side
+// only, diverges from Python consensus_list by +hung); neural = fp
 // channel order. Final = 1/(3+rb) + w/(3+rn), w = 0.25 for the baseline
 // rank-1, 0.75 elsewhere. fp dead (no weights, missing col, or all-zero
 // col) degrades to sharp baseline only. Pure. Additive: legacy variants
@@ -1757,9 +1758,10 @@ fn zscore(xs: &[f64]) -> Vec<f64> {
 const RRF_SHARP: f64 = 3.0;
 const NRRF_W_TOP: f64 = 0.25;
 const NRRF_W_MID: f64 = 0.75;
-const NRRF_MEMBERS: [(&str, f64); 6] = [
+const NRRF_MEMBERS: [(&str, f64); 7] = [
     ("cleav", 4.0),
     ("analog", 2.0),
+    ("hung", 2.0),
     ("mass", 1.0),
     ("gate", 0.5),
     ("entw", 0.5),
@@ -3982,6 +3984,7 @@ mod engine_tests {
         cols.insert("gate".to_string(), vec![1.0, 1.0, 1.0, 1.0, 1.0]);
         cols.insert("entw".to_string(), vec![0.6, 0.7, 0.5, 0.2, 0.1]);
         cols.insert("stein".to_string(), vec![0.7, 0.6, 0.5, 0.1, 0.2]);
+        cols.insert("hung".to_string(), vec![0.10, 0.10, 0.75, 0.20, 0.30]); // V1: P4 member, mirror scratch/gen/nrrfhung-mirror.json
         cols.insert("fp".to_string(), vec![0.1, 0.2, 0.95, 0.0, 0.05]);
         let n = keys.len();
         let sc = nrrf_scores(&cols, n, true);
@@ -4012,6 +4015,7 @@ mod engine_tests {
         cols.insert("gate".to_string(), vec![1.0, 1.0, 1.0]);
         cols.insert("entw".to_string(), vec![0.6, 0.4, 0.2]);
         cols.insert("stein".to_string(), vec![0.7, 0.3, 0.1]);
+        cols.insert("hung".to_string(), vec![0.5, 0.9, 0.1]); // V1: member present, self-consistent loop
         cols.insert("fp".to_string(), vec![0.0, 0.0, 0.0]);
         let n = keys.len();
         let sc = nrrf_scores(&cols, n, false);
