@@ -309,7 +309,7 @@ fn pos_weight(pos: usize, n: usize) -> f32 {
 /// ce_known_frac, ce_spread/100, wmean_defect, collide_frac].
 /// `ces` = known CE values (empty = unknown). Thin wrapper over fp_feats
 /// (single definition); kept as the train-side integration pin.
-fn tail_feats(ces: &[f32], known_frac: f32, mz: &[f64], w: &[f32]) -> [f32; 5] {
+fn tail_feats(ces: &[f32], known_frac: f32, mz: &[f64], w: &[f64]) -> [f32; 5] {
     let c = ce_tail(ces, known_frac);
     let (d, cc) = defect_collide(mz, w);
     [c[0], c[1], c[2], d, cc]
@@ -940,7 +940,7 @@ pub fn train_fp_main(raw_args: &[String]) {
                     let teacher = teacher.as_ref().unwrap();
                     teacher_probs(teacher, &xb[s * d..(s + 1) * d], &mut teach_buf);
                     let m = cfg.teacher_mix;
-                    for (n, &bit) in keep_r.iter().enumerate() {
+                    for (n, &bit) in keep.iter().enumerate() {
                         yb_row[n] = (1.0 - m) * yb_row[n] + m * teach_buf[bit as usize];
                     }
                 }
