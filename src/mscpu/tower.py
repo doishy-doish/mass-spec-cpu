@@ -5,7 +5,7 @@ STATUS: Python reference + executable spec. Rust forward in binvec is OWED
 CI trains with numpy/sklearn only (CPU); no torch anywhere in this lane.
 
 Shapes (fixed — weights files must match):
-  spectrum tower: x[1537] (train_fp.featurize-compatible bins + prec/2000)
+  spectrum tower: x[1537] (train_fp.rs-compatible bins + prec/2000)
       -> Linear(1537->256) + ReLU -> Linear(256->D) -> L2. D=128.
   structure tower: morgan bits {0,1}^2048 -> {-1,+1}
       -> Linear(2048->256) + ReLU -> Linear(256->D) -> L2.
@@ -53,7 +53,7 @@ def _l2(x):
 def words_to_bits01(words32):
     """32 uint64 words -> 2048 {0,1} floats, engine bit order: bit j lives
     at word j//64, LSB position j%64 (same convention as fp_forward and
-    train_fp.py label recovery). Loud on wrong length."""
+    train_fp.rs label recovery). Loud on wrong length."""
     w = [int(x) for x in list(words32)]
     if len(w) != 32:
         raise ValueError("words_to_bits01 needs 32 words, got %d" % len(w))
