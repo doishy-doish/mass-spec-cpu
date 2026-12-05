@@ -5,13 +5,20 @@
 //!
 //! Data contract (must match `bin_feats` in main.rs EXACTLY):
 //!   bins 0..1535 @1Da of max sqrt-clipped intensity over the key's spectra,
-//!   feat[1536] = median precursor_mz / 2000.
+//!   feat[1536] = median precursor_mz / 2000,
+//!   feat[1537] = median known collision_energy_ev / 100 (-1.0 when none known),
+//!   feat[1538] = fraction of the key's rows with >=1 known CE (0..1),
+//!   feat[1539] = (max-min) over the key's known CEs / 100 (0 when <2 known),
+//!   feat[1540] = sqrt-weighted mean |mass defect| over the key's peaks,
+//!   feat[1541] = mean over the key's rows of collided-peak fraction (0..1).
 //! Labels: in-process `chem::morgan_bits_2048` (was: `binvec dump-fp`
 //! subprocess; same function, no JSON round trip).
 //!
-//! Model: INDIM(1537) -> HID(256, relu) -> 2048 (linear, MSE like sklearn
-//! MLPRegressor). Acceptance identical to the Python gate: holdout mean
-//! Tanimoto(pred>0.5, true) minus shuffled baseline > 0.05.
+//! Model: INDIM(1542) -> HID(256, relu) -> 2048 (linear, per-bit weighted MSE:
+//! positives carry w_k = min(8, sqrt(neg/pos)) from the TRAIN split only,
+//! negatives weight 1 — P-Out2 gradient-starvation fix). Acceptance identical
+//! to the Python gate: holdout mean Tanimoto(pred>0.5, true) minus shuffled
+//! baseline > 0.05.
 //!
 //! Optimizer: Adam (lr 1e-3, b1 .9, b2 .999, eps 1e-8), 3 passes, batch 256.
 //! sklearn's effective minibatch is 200 (`batch_size='auto'`); 256 is the
@@ -40,7 +47,14 @@ use arrow_array::{Array, Float32Array, Float64Array, Int32Array, Int64Array, Lar
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
 pub const FP_NBIN: usize = 1536;
-pub const FP_INDIM: usize = 1537;
+pub const FP_INDIM: usize = 1542;
+// Tail feature slots (must match bin_feats in main.rs EXACTLY).
+pub const FEAT_PREC: usize = 1536;
+pub const FEAT_CE_MED: usize = 1537;
+pub const FEAT_CE_KNOWN: usize = 1538;
+pub const FEAT_CE_SPREAD: usize = 1539;
+pub const FEAT_DEFECT: usize = 1540;
+pub const FEAT_COLLIDE: usize = 1541;
 pub const FP_OUT: usize = 2048;
 pub const FP_NWORDS: usize = 32;
 const MAGIC: u32 = 0x314D5046;
@@ -192,6 +206,139 @@ fn prec_at(col: &dyn Array, row: usize) -> Option<f64> {
         return Some(a.value(row) as f64);
     }
     panic!("train-fp: precursor_mz must be float, got {}", col.data_type());
+}
+
+/// CE values for one row: `collision_energy_ev` may be a list (merged ramps
+/// like [20,40,60]), a scalar, or null; items may be numeric or numeric
+/// strings (mirrors run.py `_ce_single` coercion, but keeps ALL finite
+/// values — spread across the key is itself a feature).
+fn ce_vals_at(col: &dyn Array, row: usize) -> Vec<f64> {
+    fn push_num(out: &mut Vec<f64>, a: &dyn Array, i: usize) {
+        if a.is_null(i) {
+            return;
+        }
+        if let Some(x) = a.as_any().downcast_ref::<Float64Array>() {
+            let v = x.value(i);
+            if v.is_finite() {
+                out.push(v);
+            }
+        } else if let Some(x) = a.as_any().downcast_ref::<Float32Array>() {
+            let v = x.value(i) as f64;
+            if v.is_finite() {
+                out.push(v);
+            }
+        } else if let Some(x) = a.as_any().downcast_ref::<Int64Array>() {
+            out.push(x.value(i) as f64);
+        } else if let Some(x) = a.as_any().downcast_ref::<Int32Array>() {
+            out.push(x.value(i) as f64);
+        } else if let Some(x) = a.as_any().downcast_ref::<StringArray>() {
+            if let Ok(v) = x.value(i).trim().parse::<f64>() {
+                if v.is_finite() {
+                    out.push(v);
+                }
+            }
+        } else if let Some(x) = a.as_any().downcast_ref::<LargeStringArray>() {
+            if let Ok(v) = x.value(i).trim().parse::<f64>() {
+                if v.is_finite() {
+                    out.push(v);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(list) = col.as_any().downcast_ref::<ListArray>() {
+        if list.is_null(row) {
+            return out;
+        }
+        let lo = list.value_offsets()[row] as usize;
+        let hi = list.value_offsets()[row + 1] as usize;
+        let vals = list.values().as_ref();
+        for i in lo..hi {
+            push_num(&mut out, vals, i);
+        }
+    } else if let Some(list) = col.as_any().downcast_ref::<LargeListArray>() {
+        if list.is_null(row) {
+            return out;
+        }
+        let lo = list.value_offsets()[row] as usize;
+        let hi = list.value_offsets()[row + 1] as usize;
+        let vals = list.values().as_ref();
+        for i in lo..hi {
+            push_num(&mut out, vals, i);
+        }
+    } else {
+        // scalar column: one value or none.
+        push_num(&mut out, col, row);
+    }
+    out
+}
+
+/// Per-bit positive-class loss weight from the TRAIN split only (P-Out2:
+/// gradient-starvation fix — 59% of bits fire <1%). Damped inverse frequency,
+/// capped; negatives keep weight 1. Neutral at 50/50; unseen or constant
+/// bits fall back to 1 (nothing to learn / nothing to fix).
+fn pos_weight(pos: usize, n: usize) -> f32 {
+    if pos == 0 || pos >= n || n == 0 {
+        return 1.0;
+    }
+    let w = ((n - pos) as f64 / pos as f64).sqrt();
+    w.min(8.0) as f32
+}
+
+/// Tail features for one spectrum's peaks (engine single-spectrum shape;
+/// train pools the same slots over the key's rows): [ce_med/100 | -1,
+/// ce_known_frac, ce_spread/100, wmean_defect, collide_frac].
+/// `ces` = known CE values (empty = unknown).
+fn tail_feats(ces: &[f32], known_frac: f32, mz: &[f64], w: &[f32]) -> [f32; 5] {
+    let (ce_med, ce_spread) = if ces.is_empty() {
+        (-1.0, 0.0)
+    } else {
+        let mut s = ces.to_vec();
+        s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let med = if s.len() % 2 == 1 {
+            s[s.len() / 2]
+        } else {
+            (s[s.len() / 2 - 1] + s[s.len() / 2]) * 0.5
+        };
+        let spread = if s.len() >= 2 {
+            s[s.len() - 1] - s[0]
+        } else {
+            0.0
+        };
+        (med / 100.0, spread / 100.0)
+    };
+    let mut wsum = 0.0f64;
+    let mut wdsum = 0.0f64;
+    let mut seen = [0u8; FP_NBIN];
+    let mut collided = 0usize;
+    let mut total = 0usize;
+    for (&m, &ww) in mz.iter().zip(w.iter()) {
+        if !(m >= 0.0) || m >= FP_NBIN as f64 || !(ww > 0.0) {
+            continue;
+        }
+        total += 1;
+        let frac = m - m.floor();
+        let d = frac.min(1.0 - frac);
+        wsum += ww as f64;
+        wdsum += ww as f64 * d;
+        let b = m as usize;
+        if seen[b] == 1 {
+            collided += 1;
+        } else {
+            seen[b] = 1;
+        }
+    }
+    let defect = if wsum > 0.0 {
+        (wdsum / wsum) as f32
+    } else {
+        0.0
+    };
+    let collide = if total > 0 {
+        collided as f32 / total as f32
+    } else {
+        0.0
+    };
+    [ce_med, known_frac, ce_spread, defect, collide]
 }
 
 // ---------- model ----------
@@ -346,6 +493,15 @@ pub fn train_fp_main(raw_args: &[String]) {
     let mut smiles: Vec<String> = Vec::new();
     let mut bins: Vec<f32> = Vec::new(); // [n_keys * 1536]
     let mut precs: Vec<Vec<f32>> = Vec::new();
+    // P-In1/P-In3 pools (must match bin_feats tail slots in main.rs).
+    let mut ces: Vec<Vec<f32>> = Vec::new();
+    let mut ce_known: Vec<u32> = Vec::new();
+    let mut key_rows: Vec<u32> = Vec::new();
+    let mut def_wsum: Vec<f64> = Vec::new();
+    let mut def_wd: Vec<f64> = Vec::new();
+    let mut coll_sum: Vec<f64> = Vec::new();
+    let mut stamp = vec![0u32; FP_NBIN];
+    let mut stamp_mark: u32 = 1;
     let mut rows_done = 0usize;
 
     for maybe_batch in reader {
@@ -357,11 +513,13 @@ pub fn train_fp_main(raw_args: &[String]) {
         let i_mz = col("ms2_mzs");
         let i_int = col("ms2_normalized_intensities");
         let i_prec = col("precursor_mz");
+        let i_ce = col("collision_energy_ev");
         let c_key = rb.column(i_key).as_ref();
         let c_smi = rb.column(i_smi).as_ref();
         let c_mz = rb.column(i_mz).as_ref();
         let c_int = rb.column(i_int).as_ref();
         let c_prec = rb.column(i_prec).as_ref();
+        let c_ce = rb.column(i_ce).as_ref();
         for r in 0..rb.num_rows() {
             let k = str_at(c_key, r, "inchikey14");
             if k.is_empty() {
@@ -380,6 +538,12 @@ pub fn train_fp_main(raw_args: &[String]) {
                     smiles.push(smi.clone());
                     bins.extend(std::iter::repeat(0.0f32).take(FP_NBIN));
                     precs.push(Vec::new());
+                    ces.push(Vec::new());
+                    ce_known.push(0);
+                    key_rows.push(0);
+                    def_wsum.push(0.0);
+                    def_wd.push(0.0);
+                    coll_sum.push(0.0);
                     j
                 }
             };
@@ -400,6 +564,43 @@ pub fn train_fp_main(raw_args: &[String]) {
                     precs[idx].push(p as f32);
                 }
             }
+            // P-In1: pool known CE values across the key's rows.
+            key_rows[idx] += 1;
+            let cv = ce_vals_at(c_ce, r);
+            if !cv.is_empty() {
+                ce_known[idx] += 1;
+                ces[idx].extend(cv.iter().map(|&q| q as f32));
+            }
+            // P-In3: defect sums (key-pooled) + per-row collision fraction.
+            {
+                let mut row_n = 0usize;
+                let mut row_c = 0usize;
+                for (&mm, &ii) in m.iter().zip(v.iter()) {
+                    if !(mm >= 0.0) || mm >= FP_NBIN as f64 || !(ii > 0.0) {
+                        continue;
+                    }
+                    let wgt = (ii.max(0.0)).sqrt();
+                    let frac = mm - mm.floor();
+                    let dd = frac.min(1.0 - frac);
+                    def_wsum[idx] += wgt;
+                    def_wd[idx] += wgt * dd;
+                    let b = mm as usize;
+                    if stamp[b] == stamp_mark {
+                        row_c += 1;
+                    } else {
+                        stamp[b] = stamp_mark;
+                    }
+                    row_n += 1;
+                }
+                if row_n > 0 {
+                    coll_sum[idx] += row_c as f64 / row_n as f64;
+                }
+                stamp_mark = stamp_mark.wrapping_add(1);
+                if stamp_mark == 0 {
+                    stamp.fill(0);
+                    stamp_mark = 1;
+                }
+            }
         }
         rows_done += rb.num_rows();
         ROWS_DONE.store(rows_done as u64, Ordering::Relaxed);
@@ -416,15 +617,54 @@ pub fn train_fp_main(raw_args: &[String]) {
     let h = cfg.hid;
     let o = FP_OUT;
     let mut x: Vec<f32> = vec![0.0; n * d];
+    let mut ce_keys = 0usize;
     for (j, prec_list) in precs.iter().enumerate() {
         let base_b = j * FP_NBIN;
         let base_x = j * d;
         x[base_x..base_x + FP_NBIN].copy_from_slice(&bins[base_b..base_b + FP_NBIN]);
-        x[base_x + FP_NBIN] = median_sorted(prec_list.clone()) / 2000.0;
+        x[base_x + FEAT_PREC] = median_sorted(prec_list.clone()) / 2000.0;
+        // P-In1: key-pooled CE (median/known-frac/spread over rows).
+        let ce_pool = &ces[j];
+        if !ce_pool.is_empty() {
+            ce_keys += 1;
+        }
+        let (ce_med, ce_spread) = if ce_pool.is_empty() {
+            (-1.0f32, 0.0f32)
+        } else {
+            let med = median_sorted(ce_pool.clone());
+            let mut s = ce_pool.clone();
+            s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let spread = if s.len() >= 2 {
+                s[s.len() - 1] - s[0]
+            } else {
+                0.0
+            };
+            (med / 100.0, spread / 100.0)
+        };
+        x[base_x + FEAT_CE_MED] = ce_med;
+        x[base_x + FEAT_CE_KNOWN] = if key_rows[j] > 0 {
+            ce_known[j] as f32 / key_rows[j] as f32
+        } else {
+            0.0
+        };
+        x[base_x + FEAT_CE_SPREAD] = ce_spread;
+        // P-In3: pooled defect + mean per-row collision fraction.
+        x[base_x + FEAT_DEFECT] = if def_wsum[j] > 0.0 {
+            (def_wd[j] / def_wsum[j]) as f32
+        } else {
+            0.0
+        };
+        x[base_x + FEAT_COLLIDE] = if key_rows[j] > 0 {
+            (coll_sum[j] / key_rows[j] as f64) as f32
+        } else {
+            0.0
+        };
     }
     drop(bins);
     drop(precs);
-    hb(&t0, "features", &format!("keys={} dim={}", n, d));
+    drop(ces);
+    drop(stamp);
+    hb(&t0, "features", &format!("keys={} dim={} ce_keys={}", n, d, ce_keys));
 
     // labels in-process (was: dump-fp subprocess; same chem function)
     let mut ybits: Vec<u64> = vec![0; n * FP_NWORDS];
@@ -444,6 +684,34 @@ pub fn train_fp_main(raw_args: &[String]) {
     let hold = cfg.holdout.min(n.saturating_sub(1).max(1));
     let (hold_idx, train_idx) = (&order[..hold], &order[hold..]);
     eprintln!("train-fp: keys={} train={} holdout={} seed={}", n, train_idx.len(), hold_idx.len(), cfg.seed);
+
+    // P-Out2: per-bit positive weights from the TRAIN split only.
+    let mut bit_w = vec![1f32; o];
+    let (mut wmax, mut wsum, mut nup) = (1.0f32, 0.0f64, 0usize);
+    {
+        let mut pos = vec![0usize; o];
+        for &ki in train_idx.iter() {
+            let yw = &ybits[ki * FP_NWORDS..(ki + 1) * FP_NWORDS];
+            for k in 0..o {
+                if ((yw[k / 64] >> (k % 64)) & 1) == 1 {
+                    pos[k] += 1;
+                }
+            }
+        }
+        let nt = train_idx.len();
+        for k in 0..o {
+            let w = pos_weight(pos[k], nt);
+            bit_w[k] = w;
+            if w > wmax {
+                wmax = w;
+            }
+            wsum += w as f64;
+            if w > 1.0 {
+                nup += 1;
+            }
+        }
+        eprintln!("train-fp: pos-weights train={} wmax={:.2} wmean={:.3} upweighted={}/{}", nt, wmax, wsum / o as f64, nup, o);
+    }
 
     // ---- Phase 4: init (He) + Adam state ----
     let mut rng = Rng::new(cfg.seed.wrapping_add(0x1234_5678_9ABC_DEF0));
@@ -539,6 +807,7 @@ pub fn train_fp_main(raw_args: &[String]) {
                 let b1_r = &b1;
                 let w2_r = &w2;
                 let b2_r = &b2;
+                let bit_w_r = &bit_w;
                 let mut handles = Vec::new();
                 for tt in 0..t {
                     let s0 = tt * rows_per;
@@ -570,6 +839,13 @@ pub fn train_fp_main(raw_args: &[String]) {
                                 if pf != 0.0 {
                                     acc += pf * w1_r[FP_NBIN * h + j];
                                 }
+                                // dense tail (prec is [1536]; CE/defect/collide [1537..1542])
+                                for iu in (FP_NBIN + 1)..FP_INDIM {
+                                    let xv = xrow[iu];
+                                    if xv != 0.0 {
+                                        acc += xv * w1_r[iu * h + j];
+                                    }
+                                }
                                 hh[j] = if acc > 0.0 { acc } else { 0.0 };
                             }
                             // forward output
@@ -586,10 +862,12 @@ pub fn train_fp_main(raw_args: &[String]) {
                                     z2[k] += a * wrow[k];
                                 }
                             }
-                            // grad output (MSE mean over B*O)
+                            // grad output (weighted MSE mean over B*O; P-Out2:
+                            // rare positives carry their train-split weight)
                             let yrow = &yb_r[s * o..(s + 1) * o];
                             for k in 0..o {
-                                dz2[k] = 2.0 * (z2[k] - yrow[k]) * inv;
+                                let w = if yrow[k] > 0.5 { bit_w_r[k] } else { 1.0 };
+                                dz2[k] = 2.0 * w * (z2[k] - yrow[k]) * inv;
                             }
                             // accumulate w2/b2 grads
                             for j in 0..h {
@@ -623,6 +901,12 @@ pub fn train_fp_main(raw_args: &[String]) {
                                 let pf = xrow[FP_NBIN];
                                 if pf != 0.0 {
                                     gw1_t[FP_NBIN * h + j] += pf * g;
+                                }
+                                for iu in (FP_NBIN + 1)..FP_INDIM {
+                                    let xv = xrow[iu];
+                                    if xv != 0.0 {
+                                        gw1_t[iu * h + j] += xv * g;
+                                    }
                                 }
                             }
                         }
@@ -763,8 +1047,8 @@ pub fn train_fp_main(raw_args: &[String]) {
         }
     }
     let js = format!(
-        "{{\"real\": {:.6}, \"shuffled\": {:.6}, \"margin\": {:.6}, \"accept\": {}, \"keys\": {}, \"seed\": {}, \"backend\": \"rust\"}}",
-        real, shuf, margin, if accept { "true" } else { "false" }, n, cfg.seed
+        "{{\"real\": {:.6}, \"shuffled\": {:.6}, \"margin\": {:.6}, \"accept\": {}, \"keys\": {}, \"seed\": {}, \"backend\": \"rust\", \"indim\": {}, \"wmax\": {:.2}, \"wmean\": {:.4}, \"nup\": {}, \"ce_keys\": {}}}",
+        real, shuf, margin, if accept { "true" } else { "false" }, n, cfg.seed, FP_INDIM, wmax, wsum / o as f64, nup, ce_keys
     );
     std::fs::write(&cfg.metrics, js.as_bytes()).expect("train-fp: write metrics");
     hb(&t0, "done", &format!("accept={}", accept));
@@ -817,6 +1101,36 @@ mod train_fp_tests {
         assert_eq!(u(0) as u32, MAGIC);
         assert_eq!(u(4), FP_INDIM);
         assert_eq!(u(12), FP_OUT);
+    }
+
+    #[test]
+    fn pos_weight_caps_and_neutral() {
+        assert!((pos_weight(500, 1000) - 1.0).abs() < 1e-6); // 50/50 neutral
+        assert!((pos_weight(10, 1000) - 8.0).abs() < 1e-6); // sqrt(99) capped
+        assert!((pos_weight(250, 1000) - 1.7320508).abs() < 1e-4); // sqrt(3)
+        assert_eq!(pos_weight(0, 1000), 1.0); // unseen: nothing to learn
+        assert_eq!(pos_weight(1000, 1000), 1.0); // constant: nothing to fix
+    }
+
+    #[test]
+    fn tail_feats_matches_key_pool_math() {
+        // mz 100.0 (defect 0) + 100.4 (defect 0.4), w 1.0/0.25:
+        // defect = 0.1/1.25 = 0.08; bins 100,100 -> collide 1/2 = 0.5.
+        // (2000.5 is out of range, skipped exactly like the bin loop.)
+        let t = tail_feats(&[40.0], 1.0, &[100.0, 100.4, 2000.5], &[1.0, 0.25, 1.0]);
+        assert!((t[0] - 0.4).abs() < 1e-6); // 40/100
+        assert!((t[1] - 1.0).abs() < 1e-6);
+        assert!((t[2] - 0.0).abs() < 1e-6); // single CE, no spread
+        assert!((t[3] - 0.08).abs() < 1e-6, "defect {}", t[3]);
+        assert!((t[4] - 0.5).abs() < 1e-6, "collide {}", t[4]);
+        // ramp: median + spread.
+        let r = tail_feats(&[20.0, 60.0], 0.5, &[100.0], &[1.0]);
+        assert!((r[0] - 0.4).abs() < 1e-6);
+        assert!((r[1] - 0.5).abs() < 1e-6);
+        assert!((r[2] - 0.4).abs() < 1e-6);
+        // unknown CE + empty spectrum: sentinels, no NaN.
+        let e = tail_feats(&[], 0.0, &[], &[]);
+        assert_eq!(e, [-1.0, 0.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
