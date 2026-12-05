@@ -41,6 +41,7 @@ use std::io::{BufRead, Write};
 mod boundary;
 #[allow(dead_code)]
 mod slim;
+mod fp_feats;
 mod bits;
 mod slimbuild;
 mod train_fp;
@@ -239,9 +240,13 @@ struct CSpectra {
     floss: Vec<f64>,
     /// Collision-energy band source (None = unknown/merged ramp).
     ce: Option<f64>,
+    /// P-In2/P-In4: adduct slot (17 = unknown) + instrument family (8 = unknown),
+    /// mapped at prepare() time so bin_feats stays a pure function of the struct.
+    adduct_slot: u8,
+    inst_fam: u8,
 }
 
-fn prepare(mzs: &[f64], ints: &[f64], prec: f64, qpeak: f64, qloss: f64, ce: Option<f64>) -> CSpectra {
+fn prepare(mzs: &[f64], ints: &[f64], prec: f64, qpeak: f64, qloss: f64, ce: Option<f64>, adduct: Option<&str>, inst: Option<&str>) -> CSpectra {
     let (mz, w) = clean(mzs, ints, prec);
     let norm = w.iter().map(|x| x * x).sum();
     // Stein-Scott-lite mass weights (mass-linear, mz/1000 scale): same peaks, high-mass
@@ -269,7 +274,20 @@ fn prepare(mzs: &[f64], ints: &[f64], prec: f64, qpeak: f64, qloss: f64, ce: Opt
     }
     let wb = build_w(&pb, &pw, &lb, &lw);
     let floss = loss_set(&mz, prec);
-    CSpectra { mz, w, prec, norm, sw, snorm, bits, wb, floss, ce }
+    CSpectra {
+        mz,
+        w,
+        prec,
+        norm,
+        sw,
+        snorm,
+        bits,
+        wb,
+        floss,
+        ce,
+        adduct_slot: adduct_slot(adduct.unwrap_or("")),
+        inst_fam: inst_fam_id(inst.unwrap_or("")),
+    }
 }
 
 fn match_dot(amz: &[f64], ai: &[f64], bmz: &[f64], bi: &[f64], delta: f64, tol: f64) -> f64 {
@@ -663,31 +681,31 @@ impl EngineParams {
 }
 
 /// WIN-FIRST Phase 1: trained spectrum->Morgan MLP (TRAIN_PLAN).
-/// Bins must match train_fp.rs featurize EXACTLY:
-/// bins 0..1535 Da @1Da of max cleaned weight (clean stores sqrt of normalized
-/// intensity — train_fp.rs applies the same single sqrt), feat[1536]=prec/2000,
-/// feat[1537]=ce/100 (-1.0 unknown), feat[1538]=ce-known 0/1,
-/// feat[1539]=0 (single-spectrum spread), feat[1540]=wmean |mass defect|,
-/// feat[1541]=collided-peak fraction.
-const FP_NBIN: usize = 1536;
-const FP_INDIM: usize = 1542;
-const FP_NWORDS: usize = 32;
-
+/// Feature layout is single-defined in fp_feats (INDIM=1561): bins 0..1535,
+/// prec, CE med/known/spread, defect/collide, adduct one-hot [1542..1559],
+/// inst fam/known [1559..1561]. v3 .bin headers carry the trained feature
+/// mask + output keep-list: untrained slots stay 0 (inst-fam keeps its -1
+/// sentinel, as in training), and forward + tanimoto use only kept bits.
+/// v2 files (INDIM=1542, 16-byte header) load as mask F_V2 + identity keep.
+use crate::fp_feats::{
+    adduct_slot, ce_tail, defect_collide, inst_fam_id, inst_feat, F_ADDUCT,
+    F_CE, F_DEFECT, F_INST, F_V2, FEAT_ADDUCT, FEAT_CE_KNOWN, FEAT_CE_MED,
+    FEAT_CE_SPREAD, FEAT_COLLIDE, FEAT_DEFECT, FEAT_INST_FAM, FEAT_INST_KNOWN,
+    FEAT_PREC, FP_INDIM, FP_NBIN,
+};
 struct FpModel {
     hid: usize,
+    mask: u32,
+    keep: Vec<u32>,
     w1: Vec<f32>,
     b1: Vec<f32>,
     w2: Vec<f32>,
     b2: Vec<f32>,
 }
 
-fn bin_feats(mz: &[f64], w: &[f64], prec: f64, ce: Option<f64>) -> Vec<f32> {
+fn bin_feats(mz: &[f64], w: &[f64], prec: f64, ce: Option<f64>, adduct_slot: u8, inst_fam: u8, mask: u32) -> Vec<f32> {
     let mut x = vec![0f32; FP_INDIM];
-    let mut wsum = 0.0f64;
-    let mut wdsum = 0.0f64;
-    let mut seen = [0u8; FP_NBIN];
-    let mut total = 0usize;
-    let mut collided = 0usize;
+    let (defect, collide) = defect_collide(mz, w);
     for (&m, &ww) in mz.iter().zip(w.iter()) {
         if m >= 0.0 && m < FP_NBIN as f64 && ww > 0.0 {
             let b = m as usize;
@@ -695,46 +713,49 @@ fn bin_feats(mz: &[f64], w: &[f64], prec: f64, ce: Option<f64>) -> Vec<f32> {
             if v > x[b] {
                 x[b] = v;
             }
-            total += 1;
-            let frac = m - m.floor();
-            let d = frac.min(1.0 - frac);
-            wsum += ww;
-            wdsum += ww * d;
-            if seen[b] == 1 {
-                collided += 1;
-            } else {
-                seen[b] = 1;
-            }
         }
     }
-    x[FP_NBIN] = (prec as f32) / 2000.0;
-    // P-In1: single-spectrum CE (train pools medians over the key's rows).
-    x[FP_NBIN + 1] = ce.map(|c| c as f32 / 100.0).unwrap_or(-1.0);
-    x[FP_NBIN + 2] = if ce.is_some() { 1.0 } else { 0.0 };
-    x[FP_NBIN + 3] = 0.0; // spread needs >=2 spectra; a single query has none
+    x[FEAT_PREC] = (prec as f32) / 2000.0;
+    // P-In1: single-spectrum CE; train pools medians over the key's rows.
+    // A2 (mask without F_CE) zeroes these — the .bin never shipped that way
+    // unless the ablation wins, in which case train zeroed identically.
+    let ct = ce_tail(&ce.map(|c| vec![c as f32]).unwrap_or_default(), if ce.is_some() { 1.0 } else { 0.0 });
+    if mask & F_CE != 0 {
+        x[FEAT_CE_MED] = ct[0];
+        x[FEAT_CE_KNOWN] = ct[1];
+        x[FEAT_CE_SPREAD] = ct[2];
+    }
     // P-In3: defect + collision from the same peaks (train pools over rows).
-    x[FP_NBIN + 4] = if wsum > 0.0 {
-        (wdsum / wsum) as f32
+    if mask & F_DEFECT != 0 {
+        x[FEAT_DEFECT] = defect;
+        x[FEAT_COLLIDE] = collide;
+    }
+    // P-In2: adduct one-hot (17 = other; unknown slot leaves zeros).
+    if mask & F_ADDUCT != 0 && adduct_slot < 17 {
+        x[FEAT_ADDUCT + adduct_slot as usize] = 1.0;
+    }
+    // P-In4: instrument family (sentinel preserved: train used the same).
+    if mask & F_INST != 0 {
+        let (fam, known) = inst_feat(inst_fam);
+        x[FEAT_INST_FAM] = fam;
+        x[FEAT_INST_KNOWN] = known;
     } else {
-        0.0
-    };
-    x[FP_NBIN + 5] = if total > 0 {
-        collided as f32 / total as f32
-    } else {
-        0.0
-    };
+        x[FEAT_INST_FAM] = -1.0;
+        x[FEAT_INST_KNOWN] = 0.0;
+    }
     x
 }
 
 fn load_fp_model(path: &str) -> Option<FpModel> {
     let b = std::fs::read(path).ok()?;
-    if b.len() < 16 {
+    if b.len() < 24 {
         return None;
     }
     let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
-    if u(0) != 0x314D5046 || u(4) != FP_INDIM {
+    if u(0) != 0x314D5046 {
         return None;
     }
+    let indim = u(4);
     let (hid, out) = (u(8), u(12));
     if out != 2048 || hid == 0 || hid > 4096 {
         return None;
@@ -747,7 +768,45 @@ fn load_fp_model(path: &str) -> Option<FpModel> {
                 .collect()
         })
     };
-    let mut off = 16;
+    // v2 (shipped data/fp_mlp.bin): 16-byte header, INDIM=1542 rows. The
+    // first 1542 slots match the v3 layout exactly (adduct/inst rows were
+    // appended in v3), so expansion is zero-pad + mask F_V2 + identity keep.
+    if indim == 1542 {
+        if b.len() != 16 + (indim * hid + hid + hid * 2048 + 2048) * 4 {
+            return None;
+        }
+        let mut off = 16;
+        let w1v = f(off, indim * hid)?;
+        off += indim * hid * 4;
+        let b1 = f(off, hid)?;
+        off += hid * 4;
+        let w2 = f(off, hid * 2048)?;
+        off += hid * 2048 * 4;
+        let b2 = f(off, 2048)?;
+        let mut w1 = vec![0f32; FP_INDIM * hid];
+        for i in 0..indim {
+            w1[i * hid..(i + 1) * hid].copy_from_slice(&w1v[i * hid..(i + 1) * hid]);
+        }
+        return Some(FpModel { hid, mask: F_V2, keep: (0..2048u32).collect(), w1, b1, w2, b2 });
+    }
+    // v3: [MAGIC, INDIM=1561, hid, out, mask, keep_len, keep..., weights...].
+    if indim != FP_INDIM {
+        return None;
+    }
+    let mask = u(16) as u32;
+    let keep_len = u(20);
+    if keep_len == 0 || keep_len > 2048 {
+        return None;
+    }
+    let mut keep = Vec::with_capacity(keep_len);
+    for n in 0..keep_len {
+        let k = u(24 + n * 4);
+        if k >= 2048 {
+            return None;
+        }
+        keep.push(k as u32);
+    }
+    let mut off = 24 + keep_len * 4;
     let w1 = f(off, FP_INDIM * hid)?;
     off += FP_INDIM * hid * 4;
     let b1 = f(off, hid)?;
@@ -755,10 +814,14 @@ fn load_fp_model(path: &str) -> Option<FpModel> {
     let w2 = f(off, hid * 2048)?;
     off += hid * 2048 * 4;
     let b2 = f(off, 2048)?;
-    Some(FpModel { hid, w1, b1, w2, b2 })
+    off += 2048 * 4;
+    if off != b.len() {
+        return None;
+    }
+    Some(FpModel { hid, mask, keep, w1, b1, w2, b2 })
 }
 
-fn fp_forward(m: &FpModel, x: &[f32]) -> [u64; FP_NWORDS] {
+fn fp_forward(m: &FpModel, x: &[f32]) -> Vec<u64> {
     let mut h = vec![0f32; m.hid];
     for j in 0..m.hid {
         let mut s = m.b1[j];
@@ -767,8 +830,10 @@ fn fp_forward(m: &FpModel, x: &[f32]) -> [u64; FP_NWORDS] {
         }
         h[j] = if s > 0.0 { s } else { 0.0 };
     }
-    let mut out = [0u64; FP_NWORDS];
-    for k in 0..2048 {
+    // Pruned output: pred bit n <-> head bit keep[n] (identity when unpruned).
+    let mut out = vec![0u64; (m.keep.len() + 63) / 64];
+    for (n, &bit) in m.keep.iter().enumerate() {
+        let k = bit as usize;
         let mut s = m.b2[k];
         for j in 0..m.hid {
             s += h[j] * m.w2[j * 2048 + k];
@@ -776,10 +841,29 @@ fn fp_forward(m: &FpModel, x: &[f32]) -> [u64; FP_NWORDS] {
         // strict >0.5 matches train_fp.rs (P = predict > 0.5): zero-evidence
         // (sigmoid(0)=0.5) predicts 0, not 1.
         if 1.0 / (1.0 + (-s).exp()) > 0.5 {
-            out[k / 64] |= 1u64 << (k % 64);
+            out[n / 64] |= 1u64 << (n % 64);
         }
     }
     out
+}
+
+/// Tanimoto of a pruned prediction against a full-width candidate truth:
+/// both sides mapped through the model's keep-list (mirrors the train
+/// holdout, which maps trues through keep before comparing).
+fn pruned_tanimoto(q: &[u64], cf: &[u64; 32], keep: &[u32]) -> f64 {
+    let (mut inter, mut union) = (0u32, 0u32);
+    for (n, &bit) in keep.iter().enumerate() {
+        let p = (q[n / 64] >> (n % 64)) & 1;
+        let b = bit as usize;
+        let c = (cf[b / 64] >> (b % 64)) & 1;
+        inter += (p & c) as u32;
+        union += (p | c) as u32;
+    }
+    if union == 0 {
+        0.0
+    } else {
+        inter as f64 / union as f64
+    }
 }
 
 /// dump-fp: stdin {"keys":[],"smiles":[]} -> stdout {"bits":{key:hex512},"n":N}.
@@ -814,6 +898,12 @@ struct RawSpec {
     /// Single collision energy in eV (None = unknown or merged ramp).
     #[serde(default)]
     ce: Option<f64>,
+    /// Raw adduct string (None = unknown; mapped to a slot in prepare()).
+    #[serde(default)]
+    adduct: Option<String>,
+    /// Raw instrument-type string (None = unknown; mapped in prepare()).
+    #[serde(default)]
+    inst: Option<String>,
 }
 
 /// One library table chunk (preload protocol v2): per-query messages carry
@@ -990,7 +1080,7 @@ fn ensure_prepared(e: &mut TableEntry, qpeak: f64, qloss: f64) {
         let specs: Vec<CSpectra> = e
             .raw
             .iter()
-            .map(|s| prepare(&s.mzs, &s.ints, s.prec, qpeak, qloss, s.ce))
+            .map(|s| prepare(&s.mzs, &s.ints, s.prec, qpeak, qloss, s.ce, s.adduct.as_deref(), s.inst.as_deref()))
             .collect();
         e.specs = Some(specs);
         e.raw = Vec::new();
@@ -1129,6 +1219,8 @@ fn entry_from_slim(
             ints: ii.to_vec(),
             prec: s.prec[r],
             ce: slim::row_ce(s, r),
+            adduct: slim::row_adduct(s, r).map(|x| x.to_string()),
+            inst: slim::row_instrument(s, r).map(|x| x.to_string()),
         });
     }
     TableEntry {
@@ -1212,7 +1304,7 @@ fn el_norm(el: &str) -> String {
 /// carry their own explicit h and are trusted as-is). The rule errs toward
 /// OVERCOUNTING H, which is the fail-safe direction for a demotion gate
 /// (extra H never wrongly demotes; missing H could).
-fn formula_counts(smiles: &str) -> Option<BTreeMap<String, u32>> {
+pub(crate) fn formula_counts(smiles: &str) -> Option<BTreeMap<String, u32>> {
     let mol = parse_smiles(smiles)?;
     if mol.atoms.is_empty() {
         return None;
@@ -2783,15 +2875,16 @@ fn sengine(params: EngineParams) {
             let mut neutrals: Vec<Option<f64>> = cands.iter().map(|c| c.neutral).collect();
             let _ = &mut neutrals;
             for (si, q) in qs.iter().enumerate() {
-                let qc = prepare(&q.mzs, &q.ints, q.prec, params.qpeak, params.qloss, q.ce);
+                let qc = prepare(&q.mzs, &q.ints, q.prec, params.qpeak, params.qloss, q.ce, q.adduct.as_deref(), q.inst.as_deref());
                 let qloss = loss_set(&qc.mz, qc.prec);
                 let qn = qloss.len().max(1) as f64;
                 let qnm: Option<f64> = qnms.get(si).copied().flatten();
                 // WIN-FIRST Phase 1: trained fp prediction for this spectrum.
                 // None (no weights) = quarantined zeros.
-                let qfp: Option<[u64; FP_NWORDS]> = fp_model
-                    .as_ref()
-                    .map(|m| fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec, qc.ce)));
+                let qfp: Option<Vec<u64>> = fp_model.as_ref().map(|m| {
+                    fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec, qc.ce, qc.adduct_slot, qc.inst_fam, m.mask))
+                });
+                let qkeep: &[u32] = fp_model.as_ref().map(|m| m.keep.as_slice()).unwrap_or(&[]);
                 let mut pool: Vec<(String, CSpectra, f64, [u64; 32])> = Vec::with_capacity(pool_first.len());
                 for (k, s, fp) in &pool_first {
                     pool.push((k.clone(), s.clone(), (s.prec - qc.prec).abs(), *fp));
@@ -2960,7 +3053,7 @@ fn sengine(params: EngineParams) {
                     let smi = table.get(&c.key).map(|e| e.smiles.as_str()).unwrap_or("");
                     let cs = cleavage_score(&qc.mz, &qc.w, smi);
                     let fs = match (&qfp, c.fp) {
-                        (Some(q), Some(cf)) => chem_tanimoto(q, &cf),
+                        (Some(q), Some(cf)) => pruned_tanimoto(q, &cf, qkeep),
                         _ => 0.0,
                     };
                     let es = entropy_grade(vgate[ci], qent_exp);
@@ -3116,13 +3209,15 @@ fn sengine(params: EngineParams) {
                     ints: qii.to_vec(),
                     prec: st.prec[r],
                     ce: slim::row_ce(st, r),
+                    adduct: slim::row_adduct(st, r).map(|x| x.to_string()),
+                    inst: slim::row_instrument(st, r).map(|x| x.to_string()),
                 }
             }
             None => m.q.expect("sengine: query without q"),
         };
         let t_parse = t0.elapsed();
         let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-        let qc = prepare(&q.mzs, &q.ints, q.prec, params.qpeak, params.qloss, q.ce);
+        let qc = prepare(&q.mzs, &q.ints, q.prec, params.qpeak, params.qloss, q.ce, q.adduct.as_deref(), q.inst.as_deref());
         let qloss = loss_set(&qc.mz, qc.prec);
         let qn = qloss.len().max(1) as f64;
         let qi: i64 = m.qi.unwrap_or(0);
@@ -3330,9 +3425,10 @@ fn sengine(params: EngineParams) {
         // S2 cleavage + Q6 entw + hand-set stumps (computed, additive).
         // fp LIVE when weights are loaded (trained MLP), else zeros.
         // WIN-FIRST Phase 1: trained fp prediction for this query.
-        let qfp: Option<[u64; FP_NWORDS]> = fp_model
-            .as_ref()
-            .map(|m| fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec, qc.ce)));
+        let qfp: Option<Vec<u64>> = fp_model.as_ref().map(|m| {
+            fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec, qc.ce, qc.adduct_slot, qc.inst_fam, m.mask))
+        });
+        let qkeep: &[u32] = fp_model.as_ref().map(|m| m.keep.as_slice()).unwrap_or(&[]);
         let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
         let mut vcleav = Vec::with_capacity(cands.len());
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
@@ -3347,7 +3443,7 @@ fn sengine(params: EngineParams) {
             let smi = table.get(&c.key).map(|e| e.smiles.as_str()).unwrap_or("");
             let cs = cleavage_score(&qc.mz, &qc.w, smi);
             let fs = match (&qfp, c.fp) {
-                (Some(q), Some(cf)) => chem_tanimoto(q, &cf),
+                (Some(q), Some(cf)) => pruned_tanimoto(q, &cf, qkeep),
                 _ => 0.0,
             };
             let es = entropy_grade(vgate[ci], qent_exp);
@@ -3767,10 +3863,10 @@ mod engine_tests {
     #[test]
     fn channels_match_python_reference() {
         // banked reference: q=(100,200) vs k1 identical, k2 far, k3 near-miss
-        let q = prepare(&[100.0, 200.0], &[1.0, 1.0], 201.0, 0.05, 0.01, None);
-        let k1 = prepare(&[100.0, 200.0], &[1.0, 1.0], 201.0, 0.05, 0.01, None);
-        let k2 = prepare(&[150.0, 250.0], &[1.0, 1.0], 251.0, 0.05, 0.01, None);
-        let k3 = prepare(&[100.05, 300.0], &[0.9, 0.8], 301.0, 0.05, 0.01, None);
+        let q = prepare(&[100.0, 200.0], &[1.0, 1.0], 201.0, 0.05, 0.01, None, None, None);
+        let k1 = prepare(&[100.0, 200.0], &[1.0, 1.0], 201.0, 0.05, 0.01, None, None, None);
+        let k2 = prepare(&[150.0, 250.0], &[1.0, 1.0], 251.0, 0.05, 0.01, None, None, None);
+        let k3 = prepare(&[100.05, 300.0], &[0.9, 0.8], 301.0, 0.05, 0.01, None, None, None);
         assert!(approx(cosine_row(&q, &k1, TOL), 1.0));
         assert!(approx(cosine_row(&q, &k2, TOL), 0.0));
         let ql = loss_set(&q.mz, q.prec);
@@ -3886,7 +3982,7 @@ mod engine_tests {
         ];
         let eager: Vec<CSpectra> = raws
             .iter()
-            .map(|s| prepare(&s.mzs, &s.ints, s.prec, 0.05, 0.01, None))
+            .map(|s| prepare(&s.mzs, &s.ints, s.prec, 0.05, 0.01, None, None, None))
             .collect();
         let mut e = TableEntry {
             raw: raws, specs: None, smiles: "CCO".to_string(), fp: None,
@@ -3963,14 +4059,14 @@ mod engine_tests {
     #[test]
     fn stein_mass_weighted_self_and_far() {
         // Stein-Scott-lite: self 1.0, far 0.0, and high-mass matches outweigh low-mass.
-        let q = prepare(&[100.0, 900.0], &[1.0, 1.0], 901.0, 0.05, 0.01, None);
-        let same = prepare(&[100.0, 900.0], &[1.0, 1.0], 901.0, 0.05, 0.01, None);
-        let far = prepare(&[150.0, 250.0], &[1.0, 1.0], 251.0, 0.05, 0.01, None);
+        let q = prepare(&[100.0, 900.0], &[1.0, 1.0], 901.0, 0.05, 0.01, None, None, None);
+        let same = prepare(&[100.0, 900.0], &[1.0, 1.0], 901.0, 0.05, 0.01, None, None, None);
+        let far = prepare(&[150.0, 250.0], &[1.0, 1.0], 251.0, 0.05, 0.01, None, None, None);
         assert!((stein_row(&q, &same, TOL) - 1.0).abs() < 1e-9);
         assert_eq!(stein_row(&q, &far, TOL), 0.0);
         // low-only vs high-only match: high-mass partial scores higher than low-mass partial
-        let low = prepare(&[100.0, 500.0], &[1.0, 1.0], 501.0, 0.05, 0.01, None);
-        let high = prepare(&[900.0, 500.0], &[1.0, 1.0], 901.0, 0.05, 0.01, None);
+        let low = prepare(&[100.0, 500.0], &[1.0, 1.0], 501.0, 0.05, 0.01, None, None, None);
+        let high = prepare(&[900.0, 500.0], &[1.0, 1.0], 901.0, 0.05, 0.01, None, None, None);
         assert!(stein_row(&q, &high, TOL) > stein_row(&q, &low, TOL));
         // cosine ties single-peak matches (both 0.5); stein separates by mass
         assert!((cosine_row(&q, &high, TOL) - cosine_row(&q, &low, TOL)).abs() < 1e-9);
@@ -4047,12 +4143,12 @@ mod engine_tests {
         // analog pool, and shifting it by (201-251)=-50 aligns it exactly,
         // so modified==1.0 is the CORRECT analog signal, not a false hit.
         // The runner caught the bad expectation; this is the corrected one.)
-        let q = prepare(&[100.0, 200.0], &[1.0, 1.0], 201.0, 0.05, 0.01, None);
-        let far = prepare(&[150.0, 250.0], &[1.0, 1.0], 301.0, 0.05, 0.01, None);
+        let q = prepare(&[100.0, 200.0], &[1.0, 1.0], 201.0, 0.05, 0.01, None, None, None);
+        let far = prepare(&[150.0, 250.0], &[1.0, 1.0], 301.0, 0.05, 0.01, None, None, None);
         assert_eq!(modified_row(&q, &far, TOL), 0.0);
         assert_eq!(cosine_row(&q, &far, TOL), 0.0);
         // in-pool shifted matches DO hit — that is the analog signal itself.
-        let near = prepare(&[150.0, 250.0], &[1.0, 1.0], 251.0, 0.05, 0.01, None);
+        let near = prepare(&[150.0, 250.0], &[1.0, 1.0], 251.0, 0.05, 0.01, None, None, None);
         assert_eq!(modified_row(&q, &near, TOL), 1.0);
         assert_eq!(cosine_row(&q, &near, TOL), 0.0);
     }
@@ -4281,7 +4377,7 @@ mod engine_tests {
     fn fp_bins_match_train_features() {
         // bin_feats == train_fp.rs featurize: max cleaned-w per 1Da bin.
         // (clean stores sqrt; both sides apply exactly one sqrt.)
-        let x = bin_feats(&[100.0, 100.4, 2000.0], &[1.0, 0.25, 1.0], 1000.0, Some(40.0));
+        let x = bin_feats(&[100.0, 100.4, 2000.0], &[1.0, 0.25, 1.0], 1000.0, Some(40.0), 17, 8, F_V2);
         assert_eq!(x.len(), FP_INDIM);
         assert!((x[100] - 1.0).abs() < 1e-6); // max w at mz 100
         assert!(x[0] == 0.0);
@@ -4292,7 +4388,7 @@ mod engine_tests {
         assert!((x[FP_NBIN + 3] - 0.0).abs() < 1e-6); // single-spectrum spread
         assert!((x[FP_NBIN + 4] - 0.08).abs() < 1e-6); // wmean defect
         assert!((x[FP_NBIN + 5] - 0.5).abs() < 1e-6); // 1 of 2 peaks collided
-        let u = bin_feats(&[100.0], &[1.0], 500.0, None);
+        let u = bin_feats(&[100.0], &[1.0], 500.0, None, 17, 8, F_V2);
         assert!((u[FP_NBIN + 1] + 1.0).abs() < 1e-6); // unknown CE sentinel
         assert!((u[FP_NBIN + 2] - 0.0).abs() < 1e-6);
     }
@@ -4305,7 +4401,7 @@ mod engine_tests {
         let mut w2 = vec![0f32; 2048];
         w2[0] = 1.0;
         w2[1] = -1.0;
-        let m = FpModel { hid: 1, w1, b1: vec![0.0], w2, b2: vec![0f32; 2048] };
+        let m = FpModel { hid: 1, mask: F_V2, keep: (0..2048u32).collect(), w1, b1: vec![0.0], w2, b2: vec![0f32; 2048] };
         let mut x = vec![0f32; FP_INDIM];
         x[0] = 2.0;
         let out = fp_forward(&m, &x);
