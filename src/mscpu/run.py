@@ -1498,7 +1498,9 @@ def main() -> None:
     # FP-WIRE (M1387): suffix rider fpw serves the accepted Nov-26 MLP weights
     # live (engine fuses fp variant IFF fp_weights loads; default stays None =
     # quarantined zeros, so legacy behavior is byte-identical without the rider).
-    if "fpw" in str(getattr(a, "out_suffix", "") or ""):
+    # S4 default-on (M1646): accepted Nov-26 weights ship in-repo, so serve
+    # live whenever the file exists (fpw rider kept as the explicit form).
+    if "fpw" in str(getattr(a, "out_suffix", "") or "") or os.path.exists("data/fp_mlp.bin"):
         fusion["fp_weights"] = "data/fp_mlp.bin"
         fusion["fp_neural"] = 1.0
     # M211: select FIRST from small arrays, preload ONLY the union of keys
