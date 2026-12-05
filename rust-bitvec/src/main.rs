@@ -4132,8 +4132,8 @@ mod engine_tests {
         let mass = vec![1.0, 0.5, 0.0];
         let gate = vec![0.0, 1.0, 0.5];
         let hung = vec![0.2, 0.7, 0.9];
-        let ord_s = entropy_router_order(&mass, &gate, &mass, &hung, &gate, 0.3);
-        let ord_b = entropy_router_order(&mass, &gate, &mass, &hung, &gate, 0.9);
+        let ord_s = entropy_router_order(&mass, &gate, &mass, &hung, &gate, &gate, 0.3);
+        let ord_b = entropy_router_order(&mass, &gate, &mass, &hung, &gate, &gate, 0.9);
         assert_eq!(ord_s, vec![0, 1, 2]); // mirror scratch/gen/routerhung-mirror.json
         assert_eq!(ord_b, vec![1, 2, 0]);
     }
