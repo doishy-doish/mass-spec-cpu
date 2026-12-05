@@ -89,7 +89,7 @@ def test_variants_complete():
     want = {"z", "lib", "analog", "frag", "rrf", "cascade",
             "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure",
             "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "nrrf",
-            "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank"}
+            "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung"}
     assert got == want, "variants drift: extra=%r missing=%r" % (sorted(got - want), sorted(want - got))
 
 def test_fusion_defaults_neutral():
