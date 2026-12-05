@@ -284,6 +284,27 @@ pub fn row_ce(s: &SlimStore, i: usize) -> Option<f64> {
     }
 }
 
+/// One row's adduct string, or None when missing/unknown (mirror train's
+/// str_opt_at + UNKNOWN slot: prepare() maps None to ADDUCT_UNKNOWN).
+pub fn row_adduct(s: &SlimStore, i: usize) -> Option<&str> {
+    assert!(i < s.n, "slim row {} out of range {}", i, s.n);
+    let v: &str = s.ad.get(i).and_then(|&c| s.adducts.get(c as usize)).map(|x| x.as_str())?;
+    match v {
+        "" | "None" | "null" => None,
+        x => Some(x),
+    }
+}
+
+/// One row's instrument-type string, or None when missing/unknown.
+pub fn row_instrument(s: &SlimStore, i: usize) -> Option<&str> {
+    assert!(i < s.n, "slim row {} out of range {}", i, s.n);
+    let v: &str = s.inst.get(i).and_then(|&c| s.instruments.get(c as usize)).map(|x| x.as_str())?;
+    match v {
+        "" | "None" | "null" => None,
+        x => Some(x),
+    }
+}
+
 /// R1 pool table (COCONUT + train keys): optional additive read.
 ///
 /// Mirror of `slim.load_pool`: keys + first-smiles + monoisotopic mass per
