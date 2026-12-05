@@ -43,6 +43,7 @@ mod boundary;
 mod slim;
 mod bits;
 mod slimbuild;
+mod train_fp;
 
 // spectrum binary channel (unchanged math, validated bit-exact vs Python)
 const QNBITS: u64 = 4096;
@@ -662,9 +663,9 @@ impl EngineParams {
 }
 
 /// WIN-FIRST Phase 1: trained spectrum->Morgan MLP (TRAIN_PLAN).
-/// Bins must match scripts/train_fp.py featurize EXACTLY:
+/// Bins must match train_fp.rs featurize EXACTLY:
 /// bins 0..1535 Da @1Da of max cleaned weight (clean stores sqrt of normalized
-/// intensity — train_fp.py applies the same single sqrt), feat[1536]=prec/2000.
+/// intensity — train_fp.rs applies the same single sqrt), feat[1536]=prec/2000.
 const FP_NBIN: usize = 1536;
 const FP_INDIM: usize = 1537;
 const FP_NWORDS: usize = 32;
@@ -682,7 +683,7 @@ fn bin_feats(mz: &[f64], w: &[f64], prec: f64) -> Vec<f32> {
     for (&m, &ww) in mz.iter().zip(w.iter()) {
         if m >= 0.0 && m < FP_NBIN as f64 && ww > 0.0 {
             let b = m as usize;
-            let v = ww as f32; // w is already sqrt (clean); train_fp.py sqrts raw once
+            let v = ww as f32; // w is already sqrt (clean); train_fp.rs sqrts raw once
             if v > x[b] {
                 x[b] = v;
             }
@@ -739,7 +740,7 @@ fn fp_forward(m: &FpModel, x: &[f32]) -> [u64; FP_NWORDS] {
         for j in 0..m.hid {
             s += h[j] * m.w2[j * 2048 + k];
         }
-        // strict >0.5 matches train_fp.py (P = predict > 0.5): zero-evidence
+        // strict >0.5 matches train_fp.rs (P = predict > 0.5): zero-evidence
         // (sigmoid(0)=0.5) predicts 0, not 1.
         if 1.0 / (1.0 + (-s).exp()) > 0.5 {
             out[k / 64] |= 1u64 << (k % 64);
@@ -749,7 +750,7 @@ fn fp_forward(m: &FpModel, x: &[f32]) -> [u64; FP_NWORDS] {
 }
 
 /// dump-fp: stdin {"keys":[],"smiles":[]} -> stdout {"bits":{key:hex512},"n":N}.
-/// Labels for train_fp.py — same rust-chem Morgan code that scores candidates.
+/// Labels for train_fp.rs — same rust-chem Morgan code that scores candidates.
 fn dump_fp_main() {
     let mut buf = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf).expect("dump-fp: read stdin");
@@ -3524,6 +3525,13 @@ fn main() {
         );
         return;
     }
+    if let Some(pos) = args.iter().position(|a| a == "train-fp") {
+        // Rust Phase-1 trainer (replaces scripts/train_fp.py): spectrum->Morgan
+        // MLP, same .bin layout load_fp_model reads. Streams parquet; [hb]
+        // progress + RSS to stderr.
+        train_fp::train_fp_main(&args[pos + 1..]);
+        return;
+    }
     if let Some(pos) = args.iter().position(|a| a == "slimcheck") {
         // Equivalence probe for the slim port (test-then-swap): load the
         // store with the Rust loader and print the fingerprint + row bits.
@@ -3546,7 +3554,7 @@ fn main() {
         }
         return;
     }
-    eprintln!("usage: binvec <structs|sengine|dump-fp|slimcheck --store DIR [--row I]|build-slim --train P --out D|build-pool --tsv T --train-keys K --out D>");
+    eprintln!("usage: binvec <structs|sengine|dump-fp|slimcheck --store DIR [--row I]|build-slim --train P --out D|build-pool --tsv T --train-keys K --out D|train-fp --train P --out B --metrics J>");
     std::process::exit(2);
 }
 
@@ -4238,7 +4246,7 @@ mod engine_tests {
 
     #[test]
     fn fp_bins_match_train_features() {
-        // bin_feats == train_fp.py featurize: max cleaned-w per 1Da bin.
+        // bin_feats == train_fp.rs featurize: max cleaned-w per 1Da bin.
         // (clean stores sqrt; both sides apply exactly one sqrt.)
         let x = bin_feats(&[100.0, 100.4, 2000.0], &[1.0, 0.25, 1.0], 1000.0);
         assert_eq!(x.len(), FP_INDIM);
