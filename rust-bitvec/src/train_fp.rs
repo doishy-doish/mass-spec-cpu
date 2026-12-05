@@ -629,7 +629,7 @@ pub fn train_fp_main(raw_args: &[String]) {
                         (gw2_t, gb2_t, gw1_t, gb1_t)
                     }));
                 }
-                handles.into_iter().map(|hhh| hhh.join()).collect()
+                handles.into_iter().map(|hhh| hhh.join().unwrap()).collect()
             });
             // reduce partials + Adam update (single-thread, cheap vs matmuls)
             let bc1 = 1.0 - b1_ad.powf(step);
