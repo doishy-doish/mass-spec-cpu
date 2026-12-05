@@ -58,7 +58,6 @@ PY_TRAINCI_FILES = {  # not on the run path
     "scripts/build_slim.py",  # reference oracle, CI-only (Rust owns the build)
     "scripts/build_boardkeymap.py",
     "scripts/coconut_derisk.py",
-    "scripts/train_fp.py",
     "scripts/train_lgbm.py",
 }
 # run.py function-level split (BLOAT = B-ledger targets, rest = REQUIRED).
@@ -237,19 +236,6 @@ def loading():
                      "rss_delta_mb": round(r1 - r0, 1) if r0 >= 0 and r1 >= 0 else -1,
                      "ok": ok, "err": "" if ok else ver,
                      "version": ver if ok else ""})
-    # run-image truth (pyarrow-cut knob 9): what requirements.txt actually
-    # ships. A wheel can be importable in CI (train-reqs) while absent from
-    # the run image -- this row tells them apart.
-    try:
-        _req = open(os.path.join(ROOT, "requirements.txt")).read()
-    except Exception:
-        _req = ""
-    import re as _re
-    for _name in ("numpy", "pyarrow", "zstandard"):
-        _in_run = _re.search(r"(?m)^%s\s*[>=<]" % _name, _req) is not None
-        rows.append({"module": _name + " (run-image)",
-                     "why": "requirements.txt: SHIPPED" if _in_run else "requirements.txt: ABSENT (CI-only)",
-                     "ms": 0.0, "rss_delta_mb": 0.0, "ok": _in_run, "err": ""})
     # run.py next: heaviest single import (orchestration, pulls the tree in).
     # Modules after it read ~0ms — already resident, which the table shows
     # honestly instead of hiding.
