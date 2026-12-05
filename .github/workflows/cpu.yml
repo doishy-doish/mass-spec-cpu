@@ -115,7 +115,7 @@ jobs:
             cargo-v3-${{ runner.os }}-
       - run: pip install -r requirements.txt
       - run: pip install -r requirements-train.txt
-        if: ${{ inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
+        if: ${{ inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
       - run: mkdir -p data results
       - name: build rust engine
         run: |
@@ -262,10 +262,10 @@ jobs:
             results/slim-build.log
             data/slim/manifest.json
           if-no-files-found: warn
-      - name: train fp MLP (Phase 1, CPU)
+      - name: train fp MLP (Phase 1, CPU, Rust — no Python)
         if: ${{ inputs.task == 'train-fp' }}
         timeout-minutes: 75
-        run: PYTHONPATH=src python scripts/train_fp.py --train data/train.parquet --engine rust-bitvec/target/release/binvec --out data/fp_mlp.bin --metrics results/train-fp.json
+        run: rust-bitvec/target/release/binvec train-fp --train data/train.parquet --out data/fp_mlp.bin --metrics results/train-fp.json --jobs ${{ inputs.jobs }}
       - name: "upload fp weights artifact (M471: artifact BEFORE git — runner death must never lose weights)"
         if: ${{ inputs.task == 'train-fp' }}
         uses: actions/upload-artifact@v7
