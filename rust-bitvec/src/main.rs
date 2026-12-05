@@ -2086,11 +2086,13 @@ fn fuse_rank(
     // channels, ranked by the shared loop below like every other variant.
     let nrrf = nrrf_scores(cols, n, fw.fp_weights.is_some());
     // SELMAX (selection wall): per-candidate max over standardized computed
-    // members (cleav/entw/lgbma/lgbmb/lgbmc/nrrf). Retrieval channels excluded
+    // members (cleav/lgbma/lgbmb/lgbmc/nrrf - P5c pruned entw: pooled .0067,
+    // staged med 76 / sign 2-of-10 / never-best 0-of-10, adds max-draws only).
+    // Retrieval channels excluded
     // by design; no truth, no priors, no weights. NaN-safe: missing channels
     // (all-NaN) contribute nothing; partial channels use available values.
     // SELMAX call site (fn above; members borrowed, ranked by shared loop).
-    let selmax = selmax_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
+    let selmax = selmax_scores(&[cleav, lgbma, lgbmb, lgbmc, &nrrf], n);
     // SELRANK call site (rank-space best-member surfacing).
     let selrank = selrank_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
     let named: Vec<(&str, &[f64])> = vec![
