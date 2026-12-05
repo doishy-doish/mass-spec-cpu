@@ -665,9 +665,12 @@ impl EngineParams {
 /// WIN-FIRST Phase 1: trained spectrum->Morgan MLP (TRAIN_PLAN).
 /// Bins must match train_fp.rs featurize EXACTLY:
 /// bins 0..1535 Da @1Da of max cleaned weight (clean stores sqrt of normalized
-/// intensity — train_fp.rs applies the same single sqrt), feat[1536]=prec/2000.
+/// intensity — train_fp.rs applies the same single sqrt), feat[1536]=prec/2000,
+/// feat[1537]=ce/100 (-1.0 unknown), feat[1538]=ce-known 0/1,
+/// feat[1539]=0 (single-spectrum spread), feat[1540]=wmean |mass defect|,
+/// feat[1541]=collided-peak fraction.
 const FP_NBIN: usize = 1536;
-const FP_INDIM: usize = 1537;
+const FP_INDIM: usize = 1542;
 const FP_NWORDS: usize = 32;
 
 struct FpModel {
@@ -678,8 +681,13 @@ struct FpModel {
     b2: Vec<f32>,
 }
 
-fn bin_feats(mz: &[f64], w: &[f64], prec: f64) -> Vec<f32> {
+fn bin_feats(mz: &[f64], w: &[f64], prec: f64, ce: Option<f64>) -> Vec<f32> {
     let mut x = vec![0f32; FP_INDIM];
+    let mut wsum = 0.0f64;
+    let mut wdsum = 0.0f64;
+    let mut seen = [0u8; FP_NBIN];
+    let mut total = 0usize;
+    let mut collided = 0usize;
     for (&m, &ww) in mz.iter().zip(w.iter()) {
         if m >= 0.0 && m < FP_NBIN as f64 && ww > 0.0 {
             let b = m as usize;
@@ -687,9 +695,34 @@ fn bin_feats(mz: &[f64], w: &[f64], prec: f64) -> Vec<f32> {
             if v > x[b] {
                 x[b] = v;
             }
+            total += 1;
+            let frac = m - m.floor();
+            let d = frac.min(1.0 - frac);
+            wsum += ww;
+            wdsum += ww * d;
+            if seen[b] == 1 {
+                collided += 1;
+            } else {
+                seen[b] = 1;
+            }
         }
     }
     x[FP_NBIN] = (prec as f32) / 2000.0;
+    // P-In1: single-spectrum CE (train pools medians over the key's rows).
+    x[FP_NBIN + 1] = ce.map(|c| c as f32 / 100.0).unwrap_or(-1.0);
+    x[FP_NBIN + 2] = if ce.is_some() { 1.0 } else { 0.0 };
+    x[FP_NBIN + 3] = 0.0; // spread needs >=2 spectra; a single query has none
+    // P-In3: defect + collision from the same peaks (train pools over rows).
+    x[FP_NBIN + 4] = if wsum > 0.0 {
+        (wdsum / wsum) as f32
+    } else {
+        0.0
+    };
+    x[FP_NBIN + 5] = if total > 0 {
+        collided as f32 / total as f32
+    } else {
+        0.0
+    };
     x
 }
 
@@ -2758,7 +2791,7 @@ fn sengine(params: EngineParams) {
                 // None (no weights) = quarantined zeros.
                 let qfp: Option<[u64; FP_NWORDS]> = fp_model
                     .as_ref()
-                    .map(|m| fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec)));
+                    .map(|m| fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec, qc.ce)));
                 let mut pool: Vec<(String, CSpectra, f64, [u64; 32])> = Vec::with_capacity(pool_first.len());
                 for (k, s, fp) in &pool_first {
                     pool.push((k.clone(), s.clone(), (s.prec - qc.prec).abs(), *fp));
@@ -3299,7 +3332,7 @@ fn sengine(params: EngineParams) {
         // WIN-FIRST Phase 1: trained fp prediction for this query.
         let qfp: Option<[u64; FP_NWORDS]> = fp_model
             .as_ref()
-            .map(|m| fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec)));
+            .map(|m| fp_forward(m, &bin_feats(&qc.mz, &qc.w, qc.prec, qc.ce)));
         let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
         let mut vcleav = Vec::with_capacity(cands.len());
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
@@ -4248,12 +4281,20 @@ mod engine_tests {
     fn fp_bins_match_train_features() {
         // bin_feats == train_fp.rs featurize: max cleaned-w per 1Da bin.
         // (clean stores sqrt; both sides apply exactly one sqrt.)
-        let x = bin_feats(&[100.0, 100.4, 2000.0], &[1.0, 0.25, 1.0], 1000.0);
+        let x = bin_feats(&[100.0, 100.4, 2000.0], &[1.0, 0.25, 1.0], 1000.0, Some(40.0));
         assert_eq!(x.len(), FP_INDIM);
         assert!((x[100] - 1.0).abs() < 1e-6); // max w at mz 100
         assert!(x[0] == 0.0);
         assert!(x[FP_NBIN - 1] == 0.0); // mz 2000 out of range
         assert!((x[FP_NBIN] - 0.5).abs() < 1e-9); // 1000/2000
+        assert!((x[FP_NBIN + 1] - 0.4).abs() < 1e-6); // 40/100
+        assert!((x[FP_NBIN + 2] - 1.0).abs() < 1e-6); // ce known
+        assert!((x[FP_NBIN + 3] - 0.0).abs() < 1e-6); // single-spectrum spread
+        assert!((x[FP_NBIN + 4] - 0.08).abs() < 1e-6); // wmean defect
+        assert!((x[FP_NBIN + 5] - 0.5).abs() < 1e-6); // 1 of 2 peaks collided
+        let u = bin_feats(&[100.0], &[1.0], 500.0, None);
+        assert!((u[FP_NBIN + 1] + 1.0).abs() < 1e-6); // unknown CE sentinel
+        assert!((u[FP_NBIN + 2] - 0.0).abs() < 1e-6);
     }
 
     #[test]
