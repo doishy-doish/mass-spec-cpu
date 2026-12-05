@@ -1694,13 +1694,15 @@ fn query_entropy_info(qw: &[f64]) -> (f64, f64) {
 
 /// Entropy-router: per-query choice of computed evidence.
 /// Sparse queries (exp<0.5, i.e. very few dominant peaks) trust neutral-mass
-/// + cleavage (mass + cleav); busy queries trust loss-gate + fp + entropy
-/// grade (gate + fp + entw). Returns fused desc order over candidate idx.
+/// + cleavage + assignment (mass + cleav + hung); busy queries trust
+/// loss-gate + fp + entropy grade + assignment (gate + fp + entw + hung).
+/// Returns fused desc order over candidate idx.
 /// Pure computed, no library spectra, no weights.
 fn entropy_router_order(
     mass: &[f64],
     gate: &[f64],
     cleav: &[f64],
+    hung: &[f64],
     _fp: &[f64],
     entw: &[f64],
     qent_exp: f64,
@@ -1711,6 +1713,7 @@ fn entropy_router_order(
     if sparse {
         let mz = zscore(mass);
         let cz = zscore(cleav);
+        let hz = zscore(hung);
         for i in 0..n {
             let mut s = 0.0;
             if !mz[i].is_nan() {
@@ -1719,14 +1722,18 @@ fn entropy_router_order(
             if !cz[i].is_nan() {
                 s += cz[i];
             }
+            if !hz[i].is_nan() {
+                s += hz[i];
+            }
             sc[i] = s;
         }
     } else {
         let gz = zscore(gate);
         let ez = zscore(entw);
+        let hz = zscore(hung);
         for i in 0..n {
             let mut s = 0.0;
-            for x in [gz[i], ez[i]] {
+            for x in [gz[i], ez[i], hz[i]] {
                 if !x.is_nan() {
                     s += x;
                 }
@@ -3254,7 +3261,7 @@ fn sengine(params: EngineParams) {
         // Router: MONEY GATE first — strong library hit (>= 0.9 cosine)
         // locks router to lib order (fuse_rank already routed overlap to
         // cascade==lib on hits); otherwise the entropy choice over computed
-        // evidence (sparse: mass+cleav; busy: gate+entw).
+        // evidence (sparse: mass+cleav+hung; busy: gate+entw+hung).
         {
             let libmax: f64 = cols
                 .get("lib")
@@ -3271,6 +3278,7 @@ fn sengine(params: EngineParams) {
                     cols.get("mass").map(Vec::as_slice).unwrap_or(&[]),
                     cols.get("gate").map(Vec::as_slice).unwrap_or(&[]),
                     cols.get("cleav").map(Vec::as_slice).unwrap_or(&[]),
+                    cols.get("hung").map(Vec::as_slice).unwrap_or(&[]),
                     empty_fp,
                     cols.get("entw").map(Vec::as_slice).unwrap_or(&[]),
                     qent_exp,
@@ -4123,10 +4131,11 @@ mod engine_tests {
         // router sparse vs busy both return full order
         let mass = vec![1.0, 0.5, 0.0];
         let gate = vec![0.0, 1.0, 0.5];
-        let ord_s = entropy_router_order(&mass, &gate, &mass, &gate, &gate, 0.3);
-        let ord_b = entropy_router_order(&mass, &gate, &mass, &gate, &gate, 0.9);
-        assert_eq!(ord_s.len(), 3);
-        assert_eq!(ord_b.len(), 3);
+        let hung = vec![0.2, 0.7, 0.9];
+        let ord_s = entropy_router_order(&mass, &gate, &mass, &hung, &gate, 0.3);
+        let ord_b = entropy_router_order(&mass, &gate, &mass, &hung, &gate, 0.9);
+        assert_eq!(ord_s, vec![0, 1, 2]); // mirror scratch/gen/routerhung-mirror.json
+        assert_eq!(ord_b, vec![1, 2, 0]);
     }
 
     #[test]
