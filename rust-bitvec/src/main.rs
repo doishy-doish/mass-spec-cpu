@@ -3829,7 +3829,7 @@ mod engine_tests {
         cols.insert("bin".to_string(), vec![0.1, 0.2, 0.3]);
         cols.insert("binw".to_string(), vec![0.0, 0.0, 0.0]);
         cols.insert("stein".to_string(), vec![0.0, 0.0, 0.0]);
-        cols.insert("hung".to_string(), vec![0.9, 0.1, 0.2]); // V3: pins fallback max
+        cols.insert("hung".to_string(), vec![0.1, 0.9, 0.2]); // V3: pins fallback max (differs from libz leg)
         cols.insert("mass".to_string(), vec![1.0, 0.5, 0.0]);
         // analog-heavy genome (novel-lane shape): zw top flips from b to a... verify known flip:
         // neutral zw top is b (banked z: b=0.6412 first). lib-heavy genome keeps b.
@@ -3846,7 +3846,7 @@ mod engine_tests {
         let leg_zero = fuse_rank(&keys, &cols, &fw2, None).0["cascade"].clone();
         assert_ne!(leg_default, leg_zero);
         // V3 pin: else-branch == per-candidate max(analogz, hungz) (mirror scratch/gen/cascfung-mirror.json)
-        assert_eq!(leg_default, vec!["a", "b", "c"]);
+        assert_eq!(leg_default, vec!["b", "a", "c"]);
         // rrfw neutral == rrf; analog-heavy rrfw flips c (frag-best) down
         let fw3 = EngineParams::neutral(0.05, 0.01);
         assert_eq!(fuse_rank(&keys, &cols, &fw3, None).0["rrfw"], fuse_rank(&keys, &cols, &fw3, None).0["rrf"]);
