@@ -32,7 +32,7 @@
 //!     -> {"ranked": {variant: [keys<=25]}, "pools": n}
 //! Progress heartbeats go to stderr (the launcher forwards them).
 
-use chem::{cleavage_masses, entropy_grade, explained_frac, fp_predict_bits, lgbm_scores, morgan_bits_2048, parse_smiles, spectral_entropy_info, tanimoto as chem_tanimoto, tree_score, KNOWLEDGE_LOSSES};
+use chem::{cleavage_masses, entropy_grade, explained_frac, fp_predict_bits, lgbm_scores, morgan_bits_2048, parse_smiles, spectral_entropy_info, tanimoto as chem_tanimoto, tree_score, KNOWLEDGE_LOSSES, MOTIF_LOSS_GAPS, MOTIF_SINGLES};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
@@ -75,10 +75,10 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 32] = [
+const VARIANTS: [&str; 33] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
-    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung",
+    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung", "motif",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -1674,6 +1674,62 @@ pub fn hung_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
     hungarian_channel(qmz, qw, &all, 0.02)
 }
 
+/// P5 motif channel (Bit-4c vocab wired): SIRIUS-lite math over the MOTIF
+/// query subset (diag-nominal peaks + loss-gap pairs) vs cleavage frags ∪
+/// {prec − known loss}. Same evidence family as tree/hung, different math
+/// (query-subset vs full-query/assignment). Vacuous -> 0.0. Standalone
+/// ranked variant; A/B vs cosine decides the P5a verdict.
+pub fn motif_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
+    if qmz.is_empty() {
+        return 0.0;
+    }
+    let mut all = cleavage_masses(smiles);
+    if prec > 0.0 {
+        for (_, lm) in KNOWLEDGE_LOSSES {
+            let m = prec - lm;
+            if m > 0.0 {
+                all.push(m);
+            }
+        }
+    }
+    if all.is_empty() {
+        return 0.0;
+    }
+    let mut sub_mz: Vec<f64> = Vec::new();
+    let mut sub_w: Vec<f64> = Vec::new();
+    for (i, &m) in qmz.iter().enumerate() {
+        let mut is_motif = MOTIF_SINGLES.contains(&(m.round() as i32));
+        if !is_motif {
+            for (j, &n) in qmz.iter().enumerate() {
+                if j == i {
+                    continue;
+                }
+                let d = (m - n).abs();
+                for (lname, lm) in KNOWLEDGE_LOSSES {
+                    if !MOTIF_LOSS_GAPS.contains(&lname) {
+                        continue;
+                    }
+                    if (d - lm).abs() <= 0.02 {
+                        is_motif = true;
+                        break;
+                    }
+                }
+                if is_motif {
+                    break;
+                }
+            }
+        }
+        if is_motif {
+            sub_mz.push(m);
+            sub_w.push(qw.get(i).copied().unwrap_or(0.0));
+        }
+    }
+    if sub_mz.is_empty() {
+        return 0.0;
+    }
+    tree_score(&sub_mz, &sub_w, &all, 0.02, 0.3)
+}
+
 /// Neural-fp-lite score: QUARANTINED 2026-11-24 (Gemini audit, upheld).
 /// Predicted bits hash mz/loss/nm/prec STRINGS into 2048 bits; candidate Morgan
 /// bits hash 2D atom NEIGHBORHOODS. Same FNV function, different vocabularies:
@@ -1906,6 +1962,7 @@ fn fuse_rank(
     let ibn = col("ibn"); // IBN fused 0.55*cos+0.45*ent, standalone
     let tree = col("tree"); // P2 tree-scorer: standalone ranked variant (Bit-2 cols)
     let hung = col("hung"); // P4 Hungarian assignment: standalone ranked variant
+    let motif = col("motif"); // P5 motif vocab: standalone ranked variant (Bit-4c wiring)
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
     let lgbmb = col("lgbmb");
@@ -2068,6 +2125,7 @@ fn fuse_rank(
         ("selmax", &selmax),
         ("selrank", &selrank),
         ("hung", hung),
+        ("motif", motif),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -2855,6 +2913,7 @@ fn sengine(params: EngineParams) {
                 let mut vcleav = Vec::with_capacity(cands.len());
                 let mut vtree = Vec::with_capacity(cands.len());
                 let mut vhung = Vec::with_capacity(cands.len());
+                let mut vmotif = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
                 let mut ventw = Vec::with_capacity(cands.len());
                 let mut vlgbma = Vec::with_capacity(cands.len());
@@ -2871,6 +2930,7 @@ fn sengine(params: EngineParams) {
                     vcleav.push(cs);
                     vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
                     vhung.push(hung_channel(&qc.mz, &qc.w, qc.prec, smi));
+                    vmotif.push(motif_channel(&qc.mz, &qc.w, qc.prec, smi));
                     vfp.push(fs);
                     ventw.push(es);
                     let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
@@ -2881,6 +2941,7 @@ fn sengine(params: EngineParams) {
                 cols.insert("cleav".to_string(), vcleav);
                 cols.insert("tree".to_string(), vtree);
                 cols.insert("hung".to_string(), vhung);
+                cols.insert("motif".to_string(), vmotif);
                 cols.insert("fp".to_string(), vfp);
                 cols.insert("entw".to_string(), ventw);
                 cols.insert("lgbma".to_string(), vlgbma);
@@ -3239,6 +3300,7 @@ fn sengine(params: EngineParams) {
         let mut vcleav = Vec::with_capacity(cands.len());
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vhung = Vec::with_capacity(cands.len());
+        let mut vmotif = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
         let mut ventw = Vec::with_capacity(cands.len());
         let mut vlgbma = Vec::with_capacity(cands.len());
@@ -3255,6 +3317,7 @@ fn sengine(params: EngineParams) {
             vcleav.push(cs);
             vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
             vhung.push(hung_channel(&qc.mz, &qc.w, qc.prec, smi));
+            vmotif.push(motif_channel(&qc.mz, &qc.w, qc.prec, smi));
             vfp.push(fs);
             ventw.push(es);
             let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
@@ -3265,6 +3328,7 @@ fn sengine(params: EngineParams) {
         cols.insert("cleav".to_string(), vcleav);
         cols.insert("tree".to_string(), vtree);
         cols.insert("hung".to_string(), vhung);
+        cols.insert("motif".to_string(), vmotif);
         cols.insert("fp".to_string(), vfp);
         cols.insert("entw".to_string(), ventw);
         cols.insert("lgbma".to_string(), vlgbma);
@@ -4103,15 +4167,28 @@ mod engine_tests {
 
     #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 32);
+        assert_eq!(VARIANTS.len(), 33);
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
         assert!(VARIANTS.contains(&"tree"));
         assert!(VARIANTS.contains(&"selmax"));
         assert!(VARIANTS.contains(&"selrank"));
         assert!(VARIANTS.contains(&"hung"));
+        assert!(VARIANTS.contains(&"motif"));
         assert!(VARIANTS.contains(&"ibncos"));
         assert!(VARIANTS.contains(&"ibnent"));
+    }
+
+    #[test]
+    fn motif_channel_pinned_properties() {
+        // mirror scratch/gen/motifchan-mirror.json (P5a pins, worker-verified).
+        let d = motif_channel(&[91.05, 150.0], &[1.0, 1.0], 109.05, "");
+        assert!((d - 1.0).abs() < 1e-9, "diag-self got={} exp=1.0", d);
+        let g = motif_channel(&[91.05, 150.0, 131.99], &[1.0, 1.0, 2.0], 109.05, "");
+        assert!((g - 0.025000000000000022).abs() < 1e-9, "gap-partial got={} exp=0.025", g);
+        assert_eq!(motif_channel(&[], &[], 300.0, "CCO"), 0.0);
+        assert_eq!(motif_channel(&[100.0, 200.0], &[1.0, 1.0], 300.0, "CCO"), 0.0);
+        assert_eq!(motif_channel(&[77.04], &[1.0], 0.0, ""), 0.0);
     }
 
     #[test]
