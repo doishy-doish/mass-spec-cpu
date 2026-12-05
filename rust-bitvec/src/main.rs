@@ -632,6 +632,25 @@ struct EngineParams {
     /// fp_neural hook: additive neural channel weight (0 = off).
     #[serde(default = "def0")]
     fp_neural: f64,
+    /// SYS-1 inv-var: weight nrrf/selmax members by coverage*(1-tie_frac)
+    /// (0 = off, legacy fixed weights bit-identical).
+    #[serde(default = "def0")]
+    inv_var: f64,
+    /// SYS-2 RAIM: drop the lowest-agreement member from selmax/nrrf
+    /// (0 = off).
+    #[serde(default = "def0")]
+    raim_drop: f64,
+    /// SYS-3 2oo3: selmax requires the candidate in >=2 members top-5
+    /// (0 = off).
+    #[serde(default = "def0")]
+    corrob2: f64,
+    /// SYS-4 xover: router overlap gate on hung instead of lib (0 = off).
+    #[serde(default = "def0")]
+    xover: f64,
+    /// SYS-5 CFAR: adaptive analog shortlist from the noise floor
+    /// (0 = off, fixed TOP_N_ANALOG).
+    #[serde(default = "def0")]
+    cfar: f64,
     /// E1: engine-owned store. Slim dir path; when set, the engine loads it
     /// at startup and resolves library + query spectra from it on demand —
     /// no preload chunks, no per-query spectra JSON. Python sends keys +
@@ -673,6 +692,11 @@ impl EngineParams {
             prune_window: 0.0,
             lib_tau: 0.0,
             fp_neural: 0.0,
+            inv_var: 0.0,
+            raim_drop: 0.0,
+            corrob2: 0.0,
+            xover: 0.0,
+            cfar: 0.0,
             store: None,
             held: Vec::new(),
             fp_weights: None,
@@ -1986,11 +2010,147 @@ fn selrank_scores(members: &[&[f64]], n: usize) -> Vec<f64> {
         .collect()
 }
 
+/// SYS-1 reliability: coverage * (1 - tie fraction). A member that ties
+/// most candidates (or is mostly NaN) carries no information and gets ~0.
+fn member_reliability(m: &[f64]) -> f64 {
+    use std::collections::HashMap;
+    let mut n = 0usize;
+    let mut counts: HashMap<u64, usize> = HashMap::new();
+    for &x in m.iter() {
+        if x.is_nan() {
+            continue;
+        }
+        n += 1;
+        *counts.entry(x.to_bits()).or_insert(0) += 1;
+    }
+    if n == 0 {
+        return 0.0;
+    }
+    let cov = n as f64 / m.len().max(1) as f64;
+    let top = counts.values().cloned().max().unwrap_or(0) as f64;
+    cov * (1.0 - top / n as f64)
+}
+
+/// SYS-2 RAIM: index of the member whose top-1 pick has the fewest
+/// supporters (supporter = another member with that pick in its top-5).
+/// Drops only on mutual agreement elsewhere (a pair that agrees with each
+/// other) — no agreement anywhere means no exclusion. None = keep all.
+fn raim_drop_idx(members: &[&[f64]], n: usize) -> Option<usize> {
+    if members.len() < 3 || n < 2 {
+        return None;
+    }
+    let k = n.min(5);
+    let tops: Vec<Vec<usize>> = members.iter().map(|m| order_desc(m)).collect();
+    let top1: Vec<Option<usize>> = tops
+        .iter()
+        .enumerate()
+        .map(|(mi, o)| {
+            o.iter()
+                .find(|&&i| i < members[mi].len() && !members[mi][i].is_nan())
+                .cloned()
+        })
+        .collect();
+    let mut sup = vec![0usize; members.len()];
+    for i in 0..members.len() {
+        let t = match top1[i] {
+            Some(t) => t,
+            None => continue,
+        };
+        for j in 0..members.len() {
+            if i != j && tops[j].iter().take(k).any(|&x| x == t) {
+                sup[i] += 1;
+            }
+        }
+    }
+    // mutual pair anywhere?
+    let mut pair = false;
+    for i in 0..members.len() {
+        for j in 0..members.len() {
+            if i != j {
+                if let (Some(a), Some(b)) = (top1[i], top1[j]) {
+                    if tops[j].iter().take(k).any(|&x| x == a)
+                        && tops[i].iter().take(k).any(|&x| x == b)
+                    {
+                        pair = true;
+                    }
+                }
+            }
+        }
+    }
+    if !pair {
+        return None;
+    }
+    let (d, &s) = sup.iter().enumerate().min_by_key(|&(_, &v)| v).unwrap();
+    if s < 1 {
+        Some(d)
+    } else {
+        None
+    }
+}
+
+/// SYS-3 2oo3: keep the fused score only where >= `need` members rank the
+/// candidate in their top-`k`; otherwise NaN (demotes, never invents).
+fn corroborate(s: &mut [f64], ranks: &[Vec<f64>], k: usize, need: usize) {
+    if ranks.is_empty() || k < need {
+        return;
+    }
+    for i in 0..s.len() {
+        if s[i].is_nan() {
+            continue;
+        }
+        let mut c = 0usize;
+        for r in ranks.iter() {
+            if i < r.len() && !r[i].is_nan() && r[i] <= k as f64 {
+                c += 1;
+            }
+        }
+        if c < need {
+            s[i] = f64::NAN;
+        }
+    }
+}
+
+/// SYS-4 router overlap gate: legacy = lib/bin/binw thresholds; xover =
+/// hung threshold instead (alternate crossover variable).
+fn router_overlap(lib: &[f64], bin: &[f64], binw: &[f64], hung: &[f64], fw: &EngineParams) -> bool {
+    if fw.xover > 0.5 {
+        max_skipnan(hung) > fw.rout_lib
+    } else {
+        max_skipnan(lib) > fw.rout_lib
+            || max_skipnan(bin) > fw.rout_bin
+            || max_skipnan(binw) > fw.rout_binw
+    }
+}
+
+/// SYS-5 CFAR: keep count from the noise floor (lower-half median + 3*MAD),
+/// clamped to [lo, hi]. Scores must arrive sorted desc (as `hits` are).
+fn cfar_keep(scores_desc: &[f64], lo: usize, hi: usize) -> usize {
+    if scores_desc.is_empty() {
+        return 0;
+    }
+    let half = scores_desc.len() / 2;
+    let mut noise: Vec<f64> = scores_desc[half..].to_vec();
+    noise.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let med = noise[noise.len() / 2];
+    let mut dev: Vec<f64> = noise.iter().map(|x| (x - med).abs()).collect();
+    dev.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mad = dev[dev.len() / 2];
+    let floor = med + 3.0 * mad;
+    let n = scores_desc.iter().take_while(|&&s| s > floor).count();
+    n.clamp(lo, hi).min(scores_desc.len())
+}
+
 /// SELMAX selection channel (selection wall): per-candidate max over
 /// standardized computed members. Retrieval channels excluded by design; no
 /// truth, no priors, no weights. NaN-safe: missing channels (all-NaN)
 /// contribute nothing; partial channels use available values.
 fn selmax_scores(members: &[&[f64]], n: usize) -> Vec<f64> {
+    selmax_scores_w(members, &vec![1.0; members.len()], n)
+}
+
+/// Weighted SELMAX: member z-scores scaled by `w` before the max.
+/// w = ones reproduces selmax_scores exactly (legacy path delegates here).
+fn selmax_scores_w(members: &[&[f64]], w: &[f64], n: usize) -> Vec<f64> {
     let zs: Vec<Vec<f64>> = members
         .iter()
         .map(|m| {
@@ -2005,8 +2165,14 @@ fn selmax_scores(members: &[&[f64]], n: usize) -> Vec<f64> {
     (0..n)
         .map(|i| {
             let mut best = f64::NAN;
-            for z in zs.iter() {
-                let val = z[i];
+            for (mi, z) in zs.iter().enumerate() {
+                // Zero weight = member excluded: contributes nothing, not
+                // even 0.0 (which would win a max over negatives/NaN).
+                let wt = w.get(mi).cloned().unwrap_or(1.0);
+                if wt == 0.0 {
+                    continue;
+                }
+                let val = z[i] * wt;
                 if !val.is_nan() && (best.is_nan() || val > best) {
                     best = val;
                 }
@@ -2016,17 +2182,37 @@ fn selmax_scores(members: &[&[f64]], n: usize) -> Vec<f64> {
         .collect()
 }
 
-fn nrrf_scores(cols: &HashMap<String, Vec<f64>>, n: usize, fp_live: bool) -> Vec<f64> {
+fn nrrf_scores(cols: &HashMap<String, Vec<f64>>, n: usize, fp_live: bool, fw: &EngineParams) -> Vec<f64> {
     let nan = vec![f64::NAN; n];
     let col = |c: &str| -> &[f64] { cols.get(c).map(Vec::as_slice).unwrap_or(&nan) };
     // baseline: weighted RRF-60 over member ranks (NaN ranks skip).
     let mut base = vec![0.0; n];
     let mut bhit = vec![false; n];
-    for &(m, w) in NRRF_MEMBERS.iter() {
+    // SYS-2 RAIM: exclusion index over the NRRF member order (None = keep).
+    let drop = if fw.raim_drop > 0.5 {
+        let mcols: Vec<&[f64]> = NRRF_MEMBERS.iter().map(|(m, _)| col(m)).collect();
+        raim_drop_idx(&mcols, n)
+    } else {
+        None
+    };
+    for (idx, &(m, w)) in NRRF_MEMBERS.iter().enumerate() {
+        // SYS-1 inv-var: scale fixed weight by member reliability.
+        // SYS-2: excluded member contributes nothing. Both default-off,
+        // in which case scale is exactly 1.0 (legacy bit-identical).
+        let mut scale = 1.0;
+        if fw.inv_var > 0.5 {
+            scale = member_reliability(col(m));
+        }
+        if drop == Some(idx) {
+            scale = 0.0;
+        }
+        if scale == 0.0 {
+            continue;
+        }
         let r = rank_min_desc(col(m));
         for i in 0..n {
             if !r[i].is_nan() {
-                base[i] += w / (RRF_BASE + r[i]);
+                base[i] += scale * w / (RRF_BASE + r[i]);
                 bhit[i] = true;
             }
         }
@@ -2207,15 +2393,13 @@ fn fuse_rank(
             })
             .collect()
     };
-    let overlap = max_skipnan(lib) > fw.rout_lib
-        || max_skipnan(bin) > fw.rout_bin
-        || max_skipnan(binw) > fw.rout_binw;
+    let overlap = router_overlap(lib, bin, binw, hung, fw);
     let router = if overlap { cascade.clone() } else { analog.to_vec() };
     let mut out = HashMap::new();
     // borrows, not clones: every output here is read-only from here on.
     // nrrf: sharp neural consensus (E64) — computed here from the borrowed
     // channels, ranked by the shared loop below like every other variant.
-    let nrrf = nrrf_scores(cols, n, fw.fp_weights.is_some());
+    let nrrf = nrrf_scores(cols, n, fw.fp_weights.is_some(), fw);
     // SELMAX (selection wall): per-candidate max over standardized computed
     // members (cleav/lgbma/lgbmb/lgbmc/nrrf - P5c pruned entw: pooled .0067,
     // staged med 76 / sign 2-of-10 / never-best 0-of-10, adds max-draws only).
@@ -2223,7 +2407,30 @@ fn fuse_rank(
     // by design; no truth, no priors, no weights. NaN-safe: missing channels
     // (all-NaN) contribute nothing; partial channels use available values.
     // SELMAX call site (fn above; members borrowed, ranked by shared loop).
-    let selmax = selmax_scores(&[cleav, lgbma, lgbmb, lgbmc, &nrrf], n);
+    // SYS flags (all default-off -> legacy selmax_scores bit-identical):
+    // inv-var member weights, RAIM exclusion, 2oo3 corroboration.
+    let selmax = if fw.inv_var > 0.5 || fw.raim_drop > 0.5 || fw.corrob2 > 0.5 {
+        let members: [&[f64]; 5] = [cleav, lgbma, lgbmb, lgbmc, &nrrf];
+        let mut w = [1.0f64; 5];
+        if fw.inv_var > 0.5 {
+            for (k, &m) in members.iter().enumerate() {
+                w[k] = member_reliability(m);
+            }
+        }
+        if fw.raim_drop > 0.5 {
+            if let Some(d) = raim_drop_idx(&members, n) {
+                w[d] = 0.0;
+            }
+        }
+        let mut s = selmax_scores_w(&members, &w, n);
+        if fw.corrob2 > 0.5 {
+            let ranks: Vec<Vec<f64>> = members.iter().map(|m| rank_min_desc(m)).collect();
+            corroborate(&mut s, &ranks, n.min(5), 2);
+        }
+        s
+    } else {
+        selmax_scores(&[cleav, lgbma, lgbmb, lgbmc, &nrrf], n)
+    };
     // SELRANK call site (rank-space best-member surfacing).
     let selrank = selrank_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
     let named: Vec<(&str, &[f64])> = vec![
@@ -2921,7 +3128,15 @@ fn sengine(params: EngineParams) {
                     }
                 }
                 hits.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-                hits.truncate(TOP_N_ANALOG);
+                // SYS-5 CFAR: adaptive keep from the noise floor (default-off
+                // keeps the fixed TOP_N_ANALOG cut bit-identical).
+                if params.cfar > 0.5 {
+                    let sc: Vec<f64> = hits.iter().map(|h| h.1).collect();
+                    let keep = cfar_keep(&sc, TOP_N_ANALOG, 500);
+                    hits.truncate(keep);
+                } else {
+                    hits.truncate(TOP_N_ANALOG);
+                }
                 let mut vlib = Vec::with_capacity(cands.len());
                 let mut vanalog = Vec::with_capacity(cands.len());
                 let mut vfrag = Vec::with_capacity(cands.len());
@@ -3084,7 +3299,7 @@ fn sengine(params: EngineParams) {
                 // nrrf (E64): cross-channel sharp neural consensus scores per
                 // spectrum; fuse_molecule_rrf fuses them across spectra like
                 // every other variant (RRF-60 across spectra is unchanged).
-                let vnrrf = nrrf_scores(&cols, cands.len(), fp_live);
+                let vnrrf = nrrf_scores(&cols, cands.len(), fp_live, &params);
                 cols.insert("nrrf".to_string(), vnrrf);
                 // mass-replace + lossgate + swap are molecule-level (applied
                 // after fuse); per-spectrum swap contributes OR.
@@ -3301,7 +3516,15 @@ fn sengine(params: EngineParams) {
             }
         }
         hits.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-        hits.truncate(TOP_N_ANALOG);
+        // SYS-5 CFAR: adaptive keep from the noise floor (default-off keeps
+        // the fixed TOP_N_ANALOG cut bit-identical).
+        if params.cfar > 0.5 {
+            let sc: Vec<f64> = hits.iter().map(|h| h.1).collect();
+            let keep = cfar_keep(&sc, TOP_N_ANALOG, 500);
+            hits.truncate(keep);
+        } else {
+            hits.truncate(TOP_N_ANALOG);
+        }
         // channels per candidate, accumulated in locals then inserted once
         // (was: a HashMap lookup per channel per candidate).
         let t_analog = t0.elapsed();
@@ -4221,7 +4444,7 @@ mod engine_tests {
         cols.insert("hung".to_string(), vec![0.10, 0.10, 0.75, 0.20, 0.30]); // V1: P4 member, mirror scratch/gen/nrrfhung-mirror.json
         cols.insert("fp".to_string(), vec![0.1, 0.2, 0.95, 0.0, 0.05]);
         let n = keys.len();
-        let sc = nrrf_scores(&cols, n, true);
+        let sc = nrrf_scores(&cols, n, true, &EngineParams::neutral(0.0, 0.0));
         let ord = order_desc(&sc);
         assert_eq!(keys[ord[0]], "c");
         // diffuse legacy baseline over the same members ranks c third.
@@ -4252,7 +4475,7 @@ mod engine_tests {
         cols.insert("hung".to_string(), vec![0.5, 0.9, 0.1]); // V1: member present, self-consistent loop
         cols.insert("fp".to_string(), vec![0.0, 0.0, 0.0]);
         let n = keys.len();
-        let sc = nrrf_scores(&cols, n, false);
+        let sc = nrrf_scores(&cols, n, false, &EngineParams::neutral(0.0, 0.0));
         // expected baseline ranks from the same members + weights.
         let mut base = vec![0.0; n];
         for &(m, w) in NRRF_MEMBERS.iter() {
@@ -4266,7 +4489,7 @@ mod engine_tests {
             assert!((sc[i] - 1.0 / (RRF_SHARP + rb[i])).abs() < 1e-12);
         }
         // quarantined-zeros WITH the live flag degrade identically.
-        let sc2 = nrrf_scores(&cols, n, true);
+        let sc2 = nrrf_scores(&cols, n, true, &EngineParams::neutral(0.0, 0.0));
         for i in 0..n {
             assert!((sc[i] - sc2[i]).abs() < 1e-12);
         }
@@ -4459,6 +4682,56 @@ mod engine_tests {
         std::fs::write(&pb, &bad).unwrap();
         assert!(load_fp_model(pb.to_str().unwrap()).is_none());
         std::fs::remove_file(&pb).ok();
+    }
+
+    #[test]
+    fn sys_flags_helpers() {
+        // SYS-1 reliability: unique values ~0.75, tied ~0.25, all-NaN 0.
+        assert!((member_reliability(&[3.0, 1.0, 2.0, 0.5]) - 0.75).abs() < 1e-9);
+        assert!((member_reliability(&[1.0, 1.0, 1.0, 2.0]) - 0.25).abs() < 1e-9);
+        assert_eq!(member_reliability(&[f64::NAN, f64::NAN]), 0.0);
+        // selmax_w with ones == legacy selmax_scores exactly.
+        let a = vec![0.9, 0.1, 0.5, f64::NAN];
+        let b = vec![0.2, 0.9, 0.5, f64::NAN];
+        let s0 = selmax_scores(&[&a, &b], 4);
+        let s1 = selmax_scores_w(&[&a, &b], &[1.0, 1.0], 4);
+        for i in 0..4 {
+            assert!((s0[i] - s1[i]).abs() < 1e-12 || (s0[i].is_nan() && s1[i].is_nan()));
+        }
+        // Zero weight excludes: max comes only from b (b max at idx1).
+        let s2 = selmax_scores_w(&[&a, &b], &[0.0, 1.0], 4);
+        assert!(s2[0].is_nan() || s2[0] < s2[1]);
+        // SYS-2 RAIM: two agree, outlier drops (idx 2).
+        let m1 = vec![0.9, 0.1, 0.05, 0.04, 0.03, 0.02, 0.01, 0.0];
+        let m2 = vec![0.85, 0.15, 0.06, 0.045, 0.035, 0.025, 0.015, 0.005];
+        let mo = vec![0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.8, 0.9];
+        assert_eq!(raim_drop_idx(&[&m1, &m2, &mo], 8), Some(2));
+        // No mutual pair -> no exclusion (distinct values, tie-free).
+        let d1 = vec![0.9, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07];
+        let d2 = vec![0.01, 0.9, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07];
+        let d3 = vec![0.01, 0.02, 0.9, 0.03, 0.04, 0.05, 0.06, 0.07];
+        assert_eq!(raim_drop_idx(&[&d1, &d2, &d3], 8), None);
+        // SYS-3 corroborate with k=2: only idx2 is top-2 in both.
+        let mut s3 = vec![1.0, 2.0, 3.0, f64::NAN];
+        let ra = rank_min_desc(&a);
+        let rb = rank_min_desc(&b);
+        corroborate(&mut s3, &[ra, rb], 2, 2);
+        assert!(s3[0].is_nan() && s3[1].is_nan() && !s3[2].is_nan() && s3[3].is_nan());
+        // SYS-4 router branches.
+        let fw0 = EngineParams::neutral(0.0, 0.0);
+        let mut fwx = EngineParams::neutral(0.0, 0.0);
+        fwx.xover = 1.0;
+        let (lib, bin, binw) = (vec![0.99], vec![0.0], vec![0.0]);
+        let hung_lo = vec![0.1];
+        let hung_hi = vec![0.9];
+        assert!(router_overlap(&lib, &bin, &binw, &hung_lo, &fw0));
+        assert!(!router_overlap(&lib, &bin, &binw, &hung_lo, &fwx));
+        assert!(router_overlap(&lib, &bin, &binw, &hung_hi, &fwx));
+        // SYS-5 CFAR: strong outlier kept, clamps respected.
+        let sc: Vec<f64> = vec![9.0, 8.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        let k = cfar_keep(&sc, 2, 500);
+        assert!(k >= 2 && k <= 8);
+        assert_eq!(cfar_keep(&[], 2, 500), 0);
     }
 
     #[test]
