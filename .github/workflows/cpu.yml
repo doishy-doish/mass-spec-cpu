@@ -265,17 +265,34 @@ jobs:
       - name: train fp MLP (Phase 1, CPU, Rust — no Python)
         if: ${{ inputs.task == 'train-fp' }}
         timeout-minutes: 75
-        run: rust-bitvec/target/release/binvec train-fp --train data/train.parquet --out data/fp_mlp.bin --metrics results/train-fp.json --jobs ${{ inputs.jobs }}
+        run: |
+          SUFFIX='${{ inputs.suffix }}'
+          EXTRA=""; TAG=""
+          if [ -n "$SUFFIX" ]; then TOK="$(echo "$SUFFIX" | sed 's/^-//')"; TAG="$(echo "$TOK" | sed 's/=/-/')"; EXTRA="--$TOK"; fi
+          OUT="data/fp_mlp.bin"; MET="results/train-fp.json"
+          if [ -n "$TAG" ]; then OUT="data/fp_mlp-$TAG.bin"; MET="results/train-fp-$TAG.json"; fi
+          echo "train-fp arm TAG=${TAG:-<none>} EXTRA=${EXTRA:-<none>} OUT=$OUT"
+          echo "FP_TAG=$TAG" >> "$GITHUB_ENV"; echo "FP_OUT=$OUT" >> "$GITHUB_ENV"
+          echo "FP_ANAME=fp-weights-${{ github.run_id }}${TAG:+-$TAG}" >> "$GITHUB_ENV"
+          rust-bitvec/target/release/binvec train-fp --train data/train.parquet --out "$OUT" --metrics "$MET" --jobs ${{ inputs.jobs }} $EXTRA
       - name: "upload fp weights artifact (M471: artifact BEFORE git — runner death must never lose weights)"
         if: ${{ inputs.task == 'train-fp' }}
         uses: actions/upload-artifact@v7
         with:
-          name: fp-weights-${{ github.run_id }}
-          path: data/fp_mlp.bin
+          name: ${{ env.FP_ANAME }}
+          path: ${{ env.FP_OUT }}
           if-no-files-found: error
+      - name: "upload train metrics (always — verdict peels need rejects too)"
+        if: ${{ inputs.task == 'train-fp' && always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fp-metrics-${{ github.run_id }}${{ env.FP_TAG }}
+          path: results/train-fp*.json
+          if-no-files-found: warn
       - name: commit fp weights (acceptance only)
         if: ${{ inputs.task == 'train-fp' }}
         run: |
+          if [ -n "${{ env.FP_TAG }}" ]; then echo "tagged arm ${{ env.FP_TAG }}: no auto-commit (winner promoted via explicit PUT)"; exit 0; fi
           git config user.name "mscpu"
           git config user.email "mscpu@users.noreply.github.com"
           git add data/fp_mlp.bin
