@@ -41,6 +41,7 @@ use std::io::{BufRead, Write};
 mod boundary;
 #[allow(dead_code)]
 mod slim;
+mod bits;
 mod slimbuild;
 
 // spectrum binary channel (unchanged math, validated bit-exact vs Python)
