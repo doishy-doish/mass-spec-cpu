@@ -18,6 +18,7 @@
 //!   --prune-freq=T  P-Out1: keep bits with train freq >= T (+engine keep table)
 //!   --formula-aux   P-Out3: aux element-count head (train-only regularizer)
 //!   --inst          P-In4: key-majority instrument family (pre-reg: KILL, flat)
+//!   --bce           SYS-BCE: BCE-with-logits output grad (default MSE-on-logits)
 //! Labels: in-process `chem::morgan_bits_2048`.
 //!
 //! Model: INDIM(1561) -> HID(256, relu) -> OUT (linear, per-bit weighted MSE;
@@ -304,6 +305,17 @@ fn pos_weight(pos: usize, n: usize) -> f32 {
     w.min(8.0) as f32
 }
 
+/// SYS-BCE output grad: weighted BCE-with-logits vs legacy weighted
+/// MSE-on-logits. Same pos-weight convention (rare positives upweighted);
+/// BCE aligns with the sigmoid serve + set-overlap eval (M1708 skew).
+fn out_grad(z: f32, y: f32, w: f32, inv: f32, bce: bool) -> f32 {
+    if bce {
+        w * (sigmoid(z) - y) * inv
+    } else {
+        2.0 * w * (z - y) * inv
+    }
+}
+
 /// Tail features for one spectrum's peaks (engine single-spectrum shape;
 /// train pools the same slots over the key's rows): [ce_med/100 | -1,
 /// ce_known_frac, ce_spread/100, wmean_defect, collide_frac].
@@ -403,6 +415,7 @@ struct Cfg {
     inst: bool,        // B4: P-In4 instrument family
     formula_aux: bool, // B3: P-Out3 aux element-count head
     prune_freq: f32,   // B2: P-Out1 head prune (train freq threshold, 0 = off)
+    bce: bool,         // SYS-BCE: BCE-with-logits output grad (default MSE-on-logits)
 }
 
 fn parse_args(args: &[String]) -> Cfg {
@@ -437,6 +450,7 @@ fn parse_args(args: &[String]) -> Cfg {
     let mut inst = false;
     let mut formula_aux = false;
     let mut prune_freq = 0.0f32;
+    let mut bce = false;
     let mut it = flat.iter().peekable();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -460,6 +474,7 @@ fn parse_args(args: &[String]) -> Cfg {
             "--inst" => inst = true,
             "--formula-aux" => formula_aux = true,
             "--prune-freq" => prune_freq = it.next().and_then(|v| v.parse().ok()).expect("train-fp: bad --prune-freq"),
+            "--bce" => bce = true,
             _ => {}
         }
     }
@@ -491,6 +506,7 @@ fn parse_args(args: &[String]) -> Cfg {
         inst,
         formula_aux,
         prune_freq,
+        bce,
     }
 }
 
@@ -829,6 +845,9 @@ pub fn train_fp_main(raw_args: &[String]) {
             }
             eprintln!("train-fp: pos-weights train={} wmax={:.2} wmean={:.3} upweighted={}/{}", nt, wmax, wsum / FP_OUT as f64, nup, FP_OUT);
         }
+        if cfg.bce {
+            eprintln!("train-fp: --bce set, BCE-with-logits output grad (SYS-BCE)");
+        }
         if cfg.prune_freq > 0.0 {
             keep = (0..FP_OUT as u32)
                 .filter(|&k| pos[k as usize] as f32 / nt.max(1) as f32 >= cfg.prune_freq)
@@ -960,6 +979,7 @@ pub fn train_fp_main(raw_args: &[String]) {
             // (Fresh allocs per batch dodge the disjoint-&mut-borrow fight;
             // zeroing ~3.5MB/thread/batch is noise next to the matmuls.)
             let rows_per = b.div_ceil(t);
+            let bce_cfg = cfg.bce;
             let partials: Vec<(Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)> = std::thread::scope(|sc| {
                 let xb_r = &xb[..b * d];
                 let yb_r = &yb[..b * o];
@@ -970,6 +990,7 @@ pub fn train_fp_main(raw_args: &[String]) {
                 let b2_r = &b2;
                 let bit_w_r = &bit_w;
                 let keep_r = &keep;
+                let bce_r = bce_cfg;
                 let w3_r = &w3;
                 let b3_r = &b3;
                 let aux_t_r = &aux_t;
@@ -1038,7 +1059,7 @@ pub fn train_fp_main(raw_args: &[String]) {
                             let yrow = &yb_r[s * o..(s + 1) * o];
                             for k in 0..o {
                                 let w = if yrow[k] > 0.5 { bit_w_r[k] } else { 1.0 };
-                                dz2[k] = 2.0 * w * (z2[k] - yrow[k]) * inv;
+                                dz2[k] = out_grad(z2[k], yrow[k], w, inv, bce_r);
                             }
                             // accumulate w2/b2 grads
                             for j in 0..h {
@@ -1380,6 +1401,21 @@ mod train_fp_tests {
         // unknown CE + empty spectrum: sentinels, no NaN.
         let e = tail_feats(&[], 0.0, &[], &[]);
         assert_eq!(e, [-1.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn out_grad_bce_direction_and_mse_parity() {
+        // BCE-with-logits points downhill on the true class; legacy MSE
+        // branch reproduces the old formula exactly.
+        // z=0 (p=0.5), y=1: bce grad = 0.5-1 = -0.5 (times w,inv).
+        assert!((out_grad(0.0, 1.0, 2.0, 0.5, true) - (2.0 * (0.5 - 1.0) * 0.5)).abs() < 1e-6);
+        // z=0, y=0: bce grad = +0.5*w*inv.
+        assert!((out_grad(0.0, 0.0, 1.0, 1.0, true) - 0.5).abs() < 1e-6);
+        // Saturated correct: z=+10, y=1 -> ~0 grad (nothing to learn).
+        assert!(out_grad(10.0, 1.0, 1.0, 1.0, true).abs() < 1e-3);
+        // Legacy branch parity with the inlined formula it replaced.
+        let (z, y, w, inv) = (0.7f32, 1.0f32, 3.0f32, 0.25f32);
+        assert!((out_grad(z, y, w, inv, false) - (2.0 * w * (z - y) * inv)).abs() < 1e-6);
     }
 
     #[test]
