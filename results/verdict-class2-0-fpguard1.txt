@@ -1,0 +1,8 @@
+RED
+no output file (looked for results/class2-0-fpguard1.json)
+sidecar started=True precompute=False sigterm=False
+orderly preflight stop with no output - deterministic env/config refusal, do NOT retry, fix the cause
+PHASE preflight rss_mb=37 memavail_mb=14634
+PHASE load rss_mb=6403 memavail_mb=8157
+PHASE split rss_mb=6565 memavail_mb=7896
+PHASE skeys rss_mb=6591 memavail_mb=7865
