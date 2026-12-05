@@ -1,7 +1,6 @@
-# Train-only wheels (W3/M1204): installed ONLY on train-fp/train-lgbm tasks.
+# Train-only wheels (W3/M1204): installed ONLY on train-lgbm tasks.
 # validate/gates/predict/slimbuild never import these — keep them off the run
 # image (cold-cache pip tax + disk for zero retrieval benefit).
+# Phase 1 fp MLP is Rust now (binvec train-fp, no sklearn) — see M1687.
 -r requirements.txt
-scikit-learn>=1.4  # TRAIN_PLAN Phase 1: CPU MLP spectrum->Morgan (train jobs only)
 lightgbm>=4.0  # TRAIN_PLAN Phase 2: CPU fitted ranker (train jobs only)
-pyarrow>=15  # builder (build_slim) + tests synth tables + boardkeymap; CI-only, never in the run image
