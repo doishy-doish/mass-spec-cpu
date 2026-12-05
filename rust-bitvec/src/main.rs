@@ -757,7 +757,8 @@ fn load_fp_model(path: &str) -> Option<FpModel> {
     }
     let indim = u(4);
     let (hid, out) = (u(8), u(12));
-    if out != 2048 || hid == 0 || hid > 4096 {
+    // v2 files always carry out=2048; v3 train writes pruned out=keep.len().
+    if out == 0 || out > 2048 || hid == 0 || hid > 4096 {
         return None;
     }
     let f = |off: usize, n: usize| -> Option<Vec<f32>> {
@@ -790,12 +791,14 @@ fn load_fp_model(path: &str) -> Option<FpModel> {
         return Some(FpModel { hid, mask: F_V2, keep: (0..2048u32).collect(), w1, b1, w2, b2 });
     }
     // v3: [MAGIC, INDIM=1561, hid, out, mask, keep_len, keep..., weights...].
+    // Weights are PRUNED: w1 [INDIM*hid], b1 [hid], w2 [hid*out], b2 [out]
+    // with out == keep_len (train writes keep.len() into both words).
     if indim != FP_INDIM {
         return None;
     }
     let mask = u(16) as u32;
     let keep_len = u(20);
-    if keep_len == 0 || keep_len > 2048 {
+    if keep_len == 0 || keep_len > 2048 || keep_len != out {
         return None;
     }
     let mut keep = Vec::with_capacity(keep_len);
@@ -811,10 +814,10 @@ fn load_fp_model(path: &str) -> Option<FpModel> {
     off += FP_INDIM * hid * 4;
     let b1 = f(off, hid)?;
     off += hid * 4;
-    let w2 = f(off, hid * 2048)?;
-    off += hid * 2048 * 4;
-    let b2 = f(off, 2048)?;
-    off += 2048 * 4;
+    let w2 = f(off, hid * keep_len)?;
+    off += hid * keep_len * 4;
+    let b2 = f(off, keep_len)?;
+    off += keep_len * 4;
     if off != b.len() {
         return None;
     }
@@ -831,12 +834,13 @@ fn fp_forward(m: &FpModel, x: &[f32]) -> Vec<u64> {
         h[j] = if s > 0.0 { s } else { 0.0 };
     }
     // Pruned output: pred bit n <-> head bit keep[n] (identity when unpruned).
-    let mut out = vec![0u64; (m.keep.len() + 63) / 64];
-    for (n, &bit) in m.keep.iter().enumerate() {
-        let k = bit as usize;
-        let mut s = m.b2[k];
+    // w2/b2 are pruned [hid*O]/[O]: row n holds head bit keep[n].
+    let o = m.keep.len();
+    let mut out = vec![0u64; (o + 63) / 64];
+    for n in 0..o {
+        let mut s = m.b2[n];
         for j in 0..m.hid {
-            s += h[j] * m.w2[j * 2048 + k];
+            s += h[j] * m.w2[j * o + n];
         }
         // strict >0.5 matches train_fp.rs (P = predict > 0.5): zero-evidence
         // (sigmoid(0)=0.5) predicts 0, not 1.
@@ -4411,6 +4415,50 @@ mod engine_tests {
         assert!(out[1..].iter().all(|&w| w == 0));
         // loader rejects missing files and bad magic.
         assert!(load_fp_model("/nonexistent/fp_mlp.bin").is_none());
+    }
+
+    #[test]
+    fn fp_pruned_model_roundtrip_loads_and_forwards() {
+        // v3 pruned layout (train writes out=keep.len(), w2 [hid*O], b2 [O]):
+        // hid=2, keep=[0,7,2047], h=relu(0)=0 so y=sigmoid(b2).
+        let hid = 2usize;
+        let keep = vec![0u32, 7, 2047];
+        let o = keep.len();
+        let mut buf: Vec<u8> = Vec::new();
+        for v in [0x314D5046u32, FP_INDIM as u32, hid as u32, o as u32, F_V2] {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        buf.extend_from_slice(&(o as u32).to_le_bytes());
+        for &k in keep.iter() {
+            buf.extend_from_slice(&k.to_le_bytes());
+        }
+        let w1 = vec![0f32; FP_INDIM * hid];
+        let b1 = vec![0f32; hid];
+        let w2 = vec![0f32; hid * o];
+        let b2 = vec![10f32, -10.0, 10.0];
+        for v in w1.iter().chain(b1.iter()).chain(w2.iter()).chain(b2.iter()) {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        assert_eq!(buf.len(), 24 + o * 4 + (FP_INDIM * hid + hid + hid * o + o) * 4);
+        let p = std::env::temp_dir().join("fp_pruned_roundtrip.bin");
+        std::fs::write(&p, &buf).unwrap();
+        let m = load_fp_model(p.to_str().unwrap());
+        std::fs::remove_file(&p).ok();
+        let m = m.expect("pruned v3 model must load");
+        assert_eq!(m.keep, keep);
+        assert_eq!(m.w2.len(), hid * o);
+        assert_eq!(m.b2.len(), o);
+        let out = fp_forward(&m, &vec![0f32; FP_INDIM]);
+        // sigmoid(+10)>0.5 -> bits 0,2 set; sigmoid(-10)<0.5 -> bit 1 clear.
+        assert_eq!(out[0] & 0b111, 0b101, "got {:b}", out[0]);
+        assert!(out[1..].iter().all(|&w| w == 0));
+        // truncated tail must not load (bounds-checked, no panic).
+        let mut bad = buf.clone();
+        bad.truncate(bad.len() - 8);
+        let pb = std::env::temp_dir().join("fp_pruned_trunc.bin");
+        std::fs::write(&pb, &bad).unwrap();
+        assert!(load_fp_model(pb.to_str().unwrap()).is_none());
+        std::fs::remove_file(&pb).ok();
     }
 
     #[test]
