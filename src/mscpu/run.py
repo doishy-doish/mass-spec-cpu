@@ -1494,7 +1494,12 @@ def main() -> None:
               "dump_scores": 1.0 if _dump else 0.0,
               "prune_window": 1.0 if _stub.get("prune") else 0.0,
               "lib_tau": float(_stub.get("lib_tau") or 0.0),
-              "fp_neural": 1.0 if _stub.get("fp_neural") else 0.0}
+              "fp_neural": 1.0 if _stub.get("fp_neural") else 0.0,
+              "inv_var": 1.0 if "invvar" in str(getattr(a, "out_suffix", "") or "") else 0.0,
+              "raim_drop": 1.0 if "raimdrop" in str(getattr(a, "out_suffix", "") or "") else 0.0,
+              "corrob2": 1.0 if "corrob2" in str(getattr(a, "out_suffix", "") or "") else 0.0,
+              "xover": 1.0 if "xover" in str(getattr(a, "out_suffix", "") or "") else 0.0,
+              "cfar": 1.0 if "cfar" in str(getattr(a, "out_suffix", "") or "") else 0.0}
     # FP-WIRE (M1387): suffix rider fpw serves the accepted Nov-26 MLP weights
     # live (engine fuses fp variant IFF fp_weights loads; default stays None =
     # quarantined zeros, so legacy behavior is byte-identical without the rider).
@@ -1502,6 +1507,11 @@ def main() -> None:
     # live whenever the file exists (fpw rider kept as the explicit form).
     if "fpw" in str(getattr(a, "out_suffix", "") or "") or os.path.exists("data/fp_mlp.bin"):
         fusion["fp_weights"] = "data/fp_mlp.bin"
+        fusion["fp_neural"] = 1.0
+    # SYS-BCE validation: suffix rider bcew serves the BCE-trained weights
+    # from the side path (live file untouched; default-off without the rider).
+    if "bcew" in str(getattr(a, "out_suffix", "") or "") and os.path.exists("data/fp_mlp-bce.bin"):
+        fusion["fp_weights"] = "data/fp_mlp-bce.bin"
         fusion["fp_neural"] = 1.0
     # M211: select FIRST from small arrays, preload ONLY the union of keys
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
