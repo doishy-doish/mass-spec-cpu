@@ -1,0 +1,2 @@
+GREEN
+results/class2-0-t2motif1.json engine=rust n=10 mrr=0.0000 lib=0.0000 analog=0.0872 stein=0.0000 mass=0.0077 cleav=0.2902 fp=0.1598 entw=0.0067 lgbmb=0.3784 zw=0.0000 swap=0.100 pure=0.0000 libce=0.0000 ent=0.0000 gate=0.0067 tani_top1=0.2640 tani_best=0.4243 tani_med=0.3983 tani_hit08=0.1000 tani_shuf=0.2373 qhit_lib=0000000000 qhit_z=0000000000
