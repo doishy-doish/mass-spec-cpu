@@ -1,0 +1,9 @@
+{
+ "enc": "AES-256-GCM-v1",
+ "nonce": "RUV0EznIXa2fyUsK",
+ "data": "p4XvyCpro/BheMkcolF4XDYOxmT681xF9+8jg3CaOhxuQllMMrelIWXEtEjm1WAvQn0w0PLKDp36o/h+TXDMUmcD51pNj2c3FjuujdZ7FTE+6wDV3l+LHjGht6o8FpQiuy+SZn487/tAUvWbVz4iz4NBvpudqnYeOAFjtdOFLnYpy26poU1xBePWQan7i2h36LTdPpEIlOL10Y54lFLFQobvC3k2gt4W/u7HPc9fS/lKNA03OkgimMKpwxkpHXYvyp3PcmZ2NyJyEGby+kc2c6sLAR0yJFMLWzCm8QrgiDVNh+Rt9qzO0aMU8OlzyBLgelhX1Rwx1kU1dGqCS4yM/ghexJaOx+WMwBiQijdESjhLsfM5QvmV7PNvR1Tm",
+ "tag": "lqOg8FicVhGtAARqZLvJew==",
+ "sha256": "6b45456f8187bf8939fb31862ec7d79714e137a4fb642c7745185126b30c1aed",
+ "bytes": 285,
+ "date": "2026-12-05"
+}
