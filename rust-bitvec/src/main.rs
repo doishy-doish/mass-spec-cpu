@@ -2113,12 +2113,14 @@ fn corroborate(s: &mut [f64], ranks: &[Vec<f64>], k: usize, need: usize) {
 /// SYS-4 router overlap gate: legacy = lib/bin/binw thresholds; xover =
 /// hung threshold instead (alternate crossover variable).
 fn router_overlap(lib: &[f64], bin: &[f64], binw: &[f64], hung: &[f64], fw: &EngineParams) -> bool {
+    // (local copy of fuse_rank's max_skipnan closure: free fns can't see it.)
+    let mx = |xs: &[f64]| -> f64 {
+        xs.iter().filter(|&&x| !x.is_nan()).cloned().fold(f64::NAN, f64::max)
+    };
     if fw.xover > 0.5 {
-        max_skipnan(hung) > fw.rout_lib
+        mx(hung) > fw.rout_lib
     } else {
-        max_skipnan(lib) > fw.rout_lib
-            || max_skipnan(bin) > fw.rout_bin
-            || max_skipnan(binw) > fw.rout_binw
+        mx(lib) > fw.rout_lib || mx(bin) > fw.rout_bin || mx(binw) > fw.rout_binw
     }
 }
 
