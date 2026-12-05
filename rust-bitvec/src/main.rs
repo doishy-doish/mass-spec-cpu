@@ -75,10 +75,10 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 31] = [
+const VARIANTS: [&str; 32] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
-    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank",
+    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -1655,6 +1655,25 @@ pub fn hungarian_channel(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64) ->
     (1.0 - total / (n as f64 * D)).max(0.0)
 }
 
+/// P4 hung wire: optimal-assignment score over cleavage frags ∪ {prec − loss}.
+/// Same evidence set as tree_channel; different math (assignment vs fraction).
+/// Vacuous -> 0.0. Ranked standalone; A/B vs cosine decides the P4 join.
+pub fn hung_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
+    let mut all = cleavage_masses(smiles);
+    if prec > 0.0 {
+        for (_, lm) in KNOWLEDGE_LOSSES {
+            let m = prec - lm;
+            if m > 0.0 {
+                all.push(m);
+            }
+        }
+    }
+    if all.is_empty() {
+        return 0.0;
+    }
+    hungarian_channel(qmz, qw, &all, 0.02)
+}
+
 /// Neural-fp-lite score: QUARANTINED 2026-11-24 (Gemini audit, upheld).
 /// Predicted bits hash mz/loss/nm/prec STRINGS into 2048 bits; candidate Morgan
 /// bits hash 2D atom NEIGHBORHOODS. Same FNV function, different vocabularies:
@@ -1877,6 +1896,7 @@ fn fuse_rank(
     let ibnent = col("ibnent"); // IBN Li-et-al entropy similarity, standalone
     let ibn = col("ibn"); // IBN fused 0.55*cos+0.45*ent, standalone
     let tree = col("tree"); // P2 tree-scorer: standalone ranked variant (Bit-2 cols)
+    let hung = col("hung"); // P4 Hungarian assignment: standalone ranked variant
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
     let lgbmb = col("lgbmb");
@@ -2023,6 +2043,7 @@ fn fuse_rank(
         ("tree", tree),
         ("selmax", &selmax),
         ("selrank", &selrank),
+        ("hung", hung),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -2809,6 +2830,7 @@ fn sengine(params: EngineParams) {
                 let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
                 let mut vcleav = Vec::with_capacity(cands.len());
                 let mut vtree = Vec::with_capacity(cands.len());
+                let mut vhung = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
                 let mut ventw = Vec::with_capacity(cands.len());
                 let mut vlgbma = Vec::with_capacity(cands.len());
@@ -2824,6 +2846,7 @@ fn sengine(params: EngineParams) {
                     let es = entropy_grade(vgate[ci], qent_exp);
                     vcleav.push(cs);
                     vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
+                    vhung.push(hung_channel(&qc.mz, &qc.w, qc.prec, smi));
                     vfp.push(fs);
                     ventw.push(es);
                     let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
@@ -2833,6 +2856,7 @@ fn sengine(params: EngineParams) {
                 }
                 cols.insert("cleav".to_string(), vcleav);
                 cols.insert("tree".to_string(), vtree);
+                cols.insert("hung".to_string(), vhung);
                 cols.insert("fp".to_string(), vfp);
                 cols.insert("entw".to_string(), ventw);
                 cols.insert("lgbma".to_string(), vlgbma);
@@ -3190,6 +3214,7 @@ fn sengine(params: EngineParams) {
         let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
         let mut vcleav = Vec::with_capacity(cands.len());
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
+        let mut vhung = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
         let mut ventw = Vec::with_capacity(cands.len());
         let mut vlgbma = Vec::with_capacity(cands.len());
@@ -3205,6 +3230,7 @@ fn sengine(params: EngineParams) {
             let es = entropy_grade(vgate[ci], qent_exp);
             vcleav.push(cs);
             vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
+            vhung.push(hung_channel(&qc.mz, &qc.w, qc.prec, smi));
             vfp.push(fs);
             ventw.push(es);
             let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
@@ -3214,6 +3240,7 @@ fn sengine(params: EngineParams) {
         }
         cols.insert("cleav".to_string(), vcleav);
         cols.insert("tree".to_string(), vtree);
+        cols.insert("hung".to_string(), vhung);
         cols.insert("fp".to_string(), vfp);
         cols.insert("entw".to_string(), ventw);
         cols.insert("lgbma".to_string(), vlgbma);
@@ -4046,12 +4073,13 @@ mod engine_tests {
 
     #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 31);
+        assert_eq!(VARIANTS.len(), 32);
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
         assert!(VARIANTS.contains(&"tree"));
         assert!(VARIANTS.contains(&"selmax"));
         assert!(VARIANTS.contains(&"selrank"));
+        assert!(VARIANTS.contains(&"hung"));
         assert!(VARIANTS.contains(&"ibncos"));
         assert!(VARIANTS.contains(&"ibnent"));
     }
