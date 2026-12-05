@@ -1569,6 +1569,92 @@ pub fn hungarian_total(cost: &[Vec<f64>]) -> f64 {
     total
 }
 
+/// P4 Hungarian channel (E171): optimal peak<->frag assignment, ppm-only v1.
+/// obs top-30 peaks by intensity vs candidate frags (truncated 64); square
+/// padded with dropout dummies at cost D. cost = min(|mz-f|/tol, D).
+/// score = 1 - total/(n*D) in [0,1]; vacuous -> 0. Intensity term owed v2.
+/// Pinned properties (mirror scratch/gen/hungchan-mirror.json): exact frags
+/// score 1.0, far-shifted 0.0, reuse-relaxation lower-bounds cost.
+pub fn hungarian_channel(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64) -> f64 {
+    const D: f64 = 1.0;
+    const TOP: usize = 30;
+    const MAXF: usize = 64;
+    if qmz.is_empty() || frags.is_empty() {
+        return 0.0;
+    }
+    let mut order: Vec<usize> = (0..qmz.len()).collect();
+    order.sort_by(|&a, &b| qw[b].partial_cmp(&qw[a]).unwrap());
+    order.truncate(TOP.min(qmz.len()));
+    let nf = frags.len().min(MAXF);
+    let n = order.len().max(nf);
+    let mut cost = vec![vec![D; n]; n];
+    for (r, &qi) in order.iter().enumerate() {
+        for (c, &f) in frags.iter().take(nf).enumerate() {
+            let err = (qmz[qi] - f).abs() / tol_da;
+            cost[r][c] = err.min(D);
+        }
+    }
+    // Kuhn-Munkres on the padded square (same algorithm as hungarian_total).
+    let nn = cost.len();
+    let mut u = vec![0.0f64; nn + 1];
+    let mut v = vec![0.0f64; nn + 1];
+    let mut p = vec![0usize; nn + 1];
+    let mut way = vec![0usize; nn + 1];
+    for i in 1..=nn {
+        p[0] = i;
+        let mut j0 = 0usize;
+        let mut minv = vec![f64::INFINITY; nn + 1];
+        let mut used = vec![false; nn + 1];
+        loop {
+            used[j0] = true;
+            let i0 = p[j0];
+            let mut delta = f64::INFINITY;
+            let mut j1 = 0usize;
+            for j in 1..=nn {
+                if !used[j] {
+                    let cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+                    if cur < minv[j] {
+                        minv[j] = cur;
+                        way[j] = j0;
+                    }
+                    if minv[j] < delta {
+                        delta = minv[j];
+                        j1 = j;
+                    }
+                }
+            }
+            for j in 0..=nn {
+                if used[j] {
+                    u[p[j]] += delta;
+                    v[j] -= delta;
+                } else {
+                    minv[j] -= delta;
+                }
+            }
+            j0 = j1;
+            if p[j0] == 0 {
+                break;
+            }
+        }
+        loop {
+            let j1 = way[j0];
+            p[j0] = p[j1];
+            j0 = j1;
+            if j0 == 0 {
+                break;
+            }
+        }
+    }
+    let mut total = 0.0;
+    for j in 1..=nn {
+        let i = p[j];
+        if i > 0 {
+            total += cost[i - 1][j - 1];
+        }
+    }
+    (1.0 - total / (n as f64 * D)).max(0.0)
+}
+
 /// Neural-fp-lite score: QUARANTINED 2026-11-24 (Gemini audit, upheld).
 /// Predicted bits hash mz/loss/nm/prec STRINGS into 2048 bits; candidate Morgan
 /// bits hash 2D atom NEIGHBORHOODS. Same FNV function, different vocabularies:
@@ -3458,6 +3544,20 @@ mod engine_tests {
         let s = tree_channel(&qmz, &qw, 200.0, "");
         assert!((s - 0.35).abs() < 1e-9);
         assert_eq!(tree_channel(&[], &[], 200.0, ""), 0.0);
+    }
+
+    #[test]
+    fn hungarian_channel_pinned_properties() {
+        // Mirror: scratch/gen/hungchan-mirror.json (exact 1.0, shifted 0.0,
+        // vacuous 0.0, reuse-relaxation 0.9 >= hungarian 0.8).
+        let q = vec![100.0, 100.02, 150.0];
+        let w = vec![1.0, 1.0, 1.0];
+        assert!((hungarian_channel(&q, &w, &[100.0, 100.02, 150.0], 0.02) - 1.0).abs() < 1e-9);
+        assert_eq!(hungarian_channel(&q, &w, &[100.2, 100.22, 150.2], 0.02), 0.0);
+        assert_eq!(hungarian_channel(&[], &[], &[1.0], 0.02), 0.0);
+        assert_eq!(hungarian_channel(&q, &w, &[], 0.02), 0.0);
+        let h = hungarian_channel(&[100.0, 100.02], &[1.0, 1.0], &[100.01, 100.05], 0.1);
+        assert!((h - 0.8).abs() < 1e-9, "trap fixture scores 0.8, got {}", h);
     }
 
     #[test]
