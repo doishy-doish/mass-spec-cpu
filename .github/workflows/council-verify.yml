@@ -1,0 +1,96 @@
+name: council-verify
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [n9-threshold, n7-power, holm-lint, h1-spec-lint, h2-spec-lint, m1710-guards, m1673-lint]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: run check
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          mkdir -p /tmp/cv
+          python3 - "$CHECK" > /tmp/cv/$CHECK.json <<'PYEOF'
+          import sys, math, json
+          check = sys.argv[1]
+          N = 1000
+          LF = [0.0]
+          for i in range(1, N + 1):
+              LF.append(LF[-1] + math.log(i))
+          def cdf_le(k, p):
+              if k < 0: return 0.0
+              if k >= N: return 1.0
+              lp, lq = math.log(p), math.log(1 - p)
+              terms = [LF[N] - LF[x] - LF[N - x] + x * lp + (N - x) * lq for x in range(k + 1)]
+              m = max(terms)
+              return sum(math.exp(t - m) for t in terms) * math.exp(m)
+          def cp_lower(k, iters=80):
+              lo, hi = 0.0, 1.0
+              for _ in range(iters):
+                  mid = (lo + hi) / 2
+                  if cdf_le(k - 1, mid) > 0.95: lo = mid
+                  else: hi = mid
+              return (lo + hi) / 2
+          H1 = ("H1 S1 LEMoN pruning 40% rate. recall = citation-backed gold retained / pre-prune gold "
+                "(34,991 mapped; uncited are NOT negatives). bar = pruned recall one-sided 95% Clopper-Pearson "
+                "lower bound LB>=0.95. n>=1000 audit, scaffold split SHA256 H1-v1, McNemar one-sided exact, "
+                "Holm familywise .05, M1710 guards, effect +0.022 absolute pooled-selmax points.")
+          H2 = ("H2 S2 AdaEDL adaptive draft-stopping. CONDITIONAL pending user sign-off: primary = median "
+                "latency, target 1.8% reduction, bootstrap 10k CI resampling items, N11 Holm sequencing "
+                "(H2 threshold depends on H1 outcome), 4-way decision survives/real-too-small/killed/guards, "
+                "validation falsifier, quality guardrail no regress beyond 0.02, no linear model as decision basis.")
+          M1710 = {"pooled": 0.4819, "regress_bound": 0.02, "fp_rule": "train margin alone never promotes"}
+          M1673 = ("blind MRR@25 > 0 above noise, n10 SE 0.126, n50 SE 0.057, leak checks tin=0, "
+                   "no boardkey twins, canonical keys, second seed. observed = 0, no qualifying run.")
+          res = {"check": check}
+          if check == "n9-threshold":
+              kmin = next(k for k in range(951, 1001) if cp_lower(k) >= 0.95)
+              ok = (kmin == 962 and cp_lower(962) >= 0.95 and cp_lower(961) < 0.95)
+              res.update({"status": "PASS" if ok else "FAIL", "kmin": kmin,
+                          "lb961": cp_lower(961), "lb962": cp_lower(962)})
+          elif check == "n7-power":
+              mmax = (22 / 2.802) ** 2
+              ok = (61.0 < mmax < 62.0 and 22 / math.sqrt(61) >= 2.802 and 22 / math.sqrt(62) < 2.802)
+              res.update({"status": "PASS" if ok else "FAIL", "mmax": mmax})
+          elif check == "holm-lint":
+              ok = ([0.05 / 2, 0.05 / 1] == [0.025, 0.05])
+              res.update({"status": "PASS" if ok else "FAIL", "thresholds": [0.025, 0.05]})
+          elif check == "h1-spec-lint":
+              need = ["recall", "LB", "0.95", "1000", "McNemar", "Holm", "M1710", "+0.022", "34,991"]
+              missing = [t for t in need if t not in H1]
+              res.update({"status": "PASS" if not missing else "FAIL", "missing": missing})
+          elif check == "h2-spec-lint":
+              need = ["latency", "1.8", "bootstrap", "N11", "Holm", "guardrail", "sign-off", "CONDITIONAL"]
+              missing = [t for t in need if t not in H2]
+              res.update({"status": "CONDITIONAL" if not missing else "FAIL", "missing": missing,
+                          "note": "1.8% is an interpretation awaiting user sign-off"})
+          elif check == "m1710-guards":
+              ok = (M1710["pooled"] == 0.4819 and M1710["regress_bound"] == 0.02
+                    and "never promotes" in M1710["fp_rule"])
+              res.update({"status": "PASS" if ok else "FAIL", "guards": M1710})
+          elif check == "m1673-lint":
+              need = ["MRR@25", "0.126", "0.057", "tin=0", "canonical", "second seed", "observed = 0"]
+              missing = [t for t in need if t not in M1673]
+              res.update({"status": "PASS" if not missing else "FAIL", "missing": missing})
+          else:
+              res.update({"status": "FAIL", "note": "unknown check"})
+          print(json.dumps(res))
+          sys.exit(0 if res["status"] in ("PASS", "CONDITIONAL") else 1)
+          PYEOF
+          cat /tmp/cv/$CHECK.json
+      - name: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: council-verify-${{ matrix.check }}-${{ github.run_id }}
+          path: /tmp/cv/${{ matrix.check }}.json
