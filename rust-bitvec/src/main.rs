@@ -2086,12 +2086,11 @@ fn fuse_rank(
     // channels, ranked by the shared loop below like every other variant.
     let nrrf = nrrf_scores(cols, n, fw.fp_weights.is_some());
     // SELMAX (selection wall): per-candidate max over standardized computed
-    // members (cleav/entw/lgbma/lgbmb/lgbmc/nrrf/motif - P5b motif membership).
-    // Retrieval channels excluded
+    // members (cleav/entw/lgbma/lgbmb/lgbmc/nrrf). Retrieval channels excluded
     // by design; no truth, no priors, no weights. NaN-safe: missing channels
     // (all-NaN) contribute nothing; partial channels use available values.
     // SELMAX call site (fn above; members borrowed, ranked by shared loop).
-    let selmax = selmax_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf, motif], n);
+    let selmax = selmax_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
     // SELRANK call site (rank-space best-member surfacing).
     let selrank = selrank_scores(&[cleav, entw, lgbma, lgbmb, lgbmc, &nrrf], n);
     let named: Vec<(&str, &[f64])> = vec![
@@ -4148,35 +4147,6 @@ mod engine_tests {
         // all-missing candidate stays NaN (ranked as missing downstream)
         let allnan = selmax_scores(&[&dead, &dead], 4);
         assert!(allnan.iter().all(|x| x.is_nan()));
-    }
-
-    #[test]
-    fn selmax_motif_membership_rescues() {
-        // P5b pin (mirror scratch/gen/routing-refinement.json): motif joins
-        // selmax as 7th member; motif-best candidate surfaces, all-NaN
-        // motif degrades to the 6-member value exactly (NaN-skip).
-        let cleav = vec![0.9, 0.1, 0.05, 0.2];
-        let entw = vec![0.5, 0.5, 0.1, 0.3];
-        let lgbma = vec![0.4, 0.4, 0.2, 0.2];
-        let lgbmb = vec![0.45, 0.35, 0.15, 0.25];
-        let lgbmc = vec![0.3, 0.5, 0.1, 0.2];
-        let nrrf = vec![0.3, 0.4, 0.05, 0.9];
-        let motif = vec![0.1, 0.2, 0.95, 0.1];
-        let s = selmax_scores(&[&cleav, &entw, &lgbma, &lgbmb, &lgbmc, &nrrf, &motif], 4);
-        let exp = [1.481, 1.317, 1.490, 1.366];
-        for i in 0..4 {
-            assert!((s[i] - exp[i]).abs() < 1e-3, "selmax+motif[{}]={} vs {}", i, s[i], exp[i]);
-        }
-        let mut ord: Vec<usize> = (0..4).collect();
-        ord.sort_by(|&a, &b| s[b].partial_cmp(&s[a]).unwrap());
-        assert_eq!(ord, vec![2, 0, 3, 1]);
-        // all-NaN motif == 6-member value (skip, no drag).
-        let dead = vec![f64::NAN; 4];
-        let s6 = selmax_scores(&[&cleav, &entw, &lgbma, &lgbmb, &lgbmc, &nrrf], 4);
-        let sd = selmax_scores(&[&cleav, &entw, &lgbma, &lgbmb, &lgbmc, &nrrf, &dead], 4);
-        for i in 0..4 {
-            assert!((s6[i] - sd[i]).abs() < 1e-12, "NaN-motif drags cand{}: {} vs {}", i, s6[i], sd[i]);
-        }
     }
 
     #[test]
