@@ -1,24 +1,28 @@
 //! train_fp.rs — Rust Phase-1 trainer (spectrum->Morgan MLP).
 //!
-//! Replaces `scripts/train_fp.py` (deleted): same data contract, same `.bin`
-//! layout the engine's `load_fp_model` reads, zero Python.
+//! v3 (ablation + next-rung round, M1694): all arms flag-gated in ONE binary
+//! (no new workflow inputs — flags ride `inputs.suffix`, M243 pattern).
+//! Feature layout (must match `bin_feats` in main.rs EXACTLY, single-defined
+//! in `fp_feats.rs`): bins 0..1535 max sqrt-clipped intensity, [1536] prec,
+//! [1537..1539] CE med/known/spread, [1540..1541] defect/collide,
+//! [1542..1558] adduct one-hot (TOP16+other), [1559..1560] inst fam/known.
+//! INDIM=1561. The .bin header carries the feature mask + prune table, so any
+//! weights file is self-describing.
 //!
-//! Data contract (must match `bin_feats` in main.rs EXACTLY):
-//!   bins 0..1535 @1Da of max sqrt-clipped intensity over the key's spectra,
-//!   feat[1536] = median precursor_mz / 2000,
-//!   feat[1537] = median known collision_energy_ev / 100 (-1.0 when none known),
-//!   feat[1538] = fraction of the key's rows with >=1 known CE (0..1),
-//!   feat[1539] = (max-min) over the key's known CEs / 100 (0 when <2 known),
-//!   feat[1540] = sqrt-weighted mean |mass defect| over the key's peaks,
-//!   feat[1541] = mean over the key's rows of collided-peak fraction (0..1).
-//! Labels: in-process `chem::morgan_bits_2048` (was: `binvec dump-fp`
-//! subprocess; same function, no JSON round trip).
+//! Arms (each its own train run, same SHA):
+//!   --control       v2-exact (mask CE|DEFECT; validates the refactor)
+//!   --no-weights    P-Out2 ablation (all weights 1)
+//!   --no-ce         P-In1 ablation (CE slots zeroed)
+//!   --no-defect     P-In3 ablation (defect/collide zeroed)
+//!   --adduct        P-In2: key-majority adduct one-hot
+//!   --prune-freq=T  P-Out1: keep bits with train freq >= T (+engine keep table)
+//!   --formula-aux   P-Out3: aux element-count head (train-only regularizer)
+//!   --inst          P-In4: key-majority instrument family (pre-reg: KILL, flat)
+//! Labels: in-process `chem::morgan_bits_2048`.
 //!
-//! Model: INDIM(1542) -> HID(256, relu) -> 2048 (linear, per-bit weighted MSE:
-//! positives carry w_k = min(8, sqrt(neg/pos)) from the TRAIN split only,
-//! negatives weight 1 — P-Out2 gradient-starvation fix). Acceptance identical
-//! to the Python gate: holdout mean Tanimoto(pred>0.5, true) minus shuffled
-//! baseline > 0.05.
+//! Model: INDIM(1561) -> HID(256, relu) -> OUT (linear, per-bit weighted MSE;
+//! OUT=2048 or pruned count). Acceptance: holdout mean Tanimoto(pred>0.5,
+//! true) minus shuffled baseline > 0.05.
 //!
 //! Optimizer: Adam (lr 1e-3, b1 .9, b2 .999, eps 1e-8), 3 passes, batch 256.
 //! sklearn's effective minibatch is 200 (`batch_size='auto'`); 256 is the
@@ -46,15 +50,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use arrow_array::{Array, Float32Array, Float64Array, Int32Array, Int64Array, LargeListArray, LargeStringArray, ListArray, StringArray};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-pub const FP_NBIN: usize = 1536;
-pub const FP_INDIM: usize = 1542;
-// Tail feature slots (must match bin_feats in main.rs EXACTLY).
-pub const FEAT_PREC: usize = 1536;
-pub const FEAT_CE_MED: usize = 1537;
-pub const FEAT_CE_KNOWN: usize = 1538;
-pub const FEAT_CE_SPREAD: usize = 1539;
-pub const FEAT_DEFECT: usize = 1540;
-pub const FEAT_COLLIDE: usize = 1541;
+use crate::fp_feats::{
+    adduct_slot, aux_index, ce_tail, defect_collide, inst_fam_id, inst_feat,
+    F_ADDUCT, F_CE, F_DEFECT, F_INST, F_V2, FEAT_ADDUCT, FEAT_CE_KNOWN,
+    FEAT_CE_MED, FEAT_CE_SPREAD, FEAT_COLLIDE, FEAT_DEFECT, FEAT_INST_FAM,
+    FEAT_INST_KNOWN, FEAT_PREC, FORMULA_AUX_N, FP_INDIM, FP_NBIN, N_ADDUCT,
+};
 pub const FP_OUT: usize = 2048;
 pub const FP_NWORDS: usize = 32;
 const MAGIC: u32 = 0x314D5046;
@@ -141,6 +142,24 @@ fn str_at(col: &dyn Array, row: usize, name: &str) -> String {
         return a.value(row).to_string();
     }
     panic!("train-fp: {} column must be utf8, got {}", name, col.data_type());
+}
+
+/// Optional string cell (adduct/instrument columns): null or non-utf8 -> None.
+/// Mirrors run.py's str() coercion loosely — unparseable degrades to unknown.
+fn str_opt_at(col: &dyn Array, row: usize) -> Option<String> {
+    if let Some(a) = col.as_any().downcast_ref::<StringArray>() {
+        if a.is_null(row) {
+            return None;
+        }
+        return Some(a.value(row).to_string());
+    }
+    if let Some(a) = col.as_any().downcast_ref::<LargeStringArray>() {
+        if a.is_null(row) {
+            return None;
+        }
+        return Some(a.value(row).to_string());
+    }
+    None
 }
 
 fn list_f64(col: &dyn Array, row: usize) -> Vec<f64> {
@@ -288,57 +307,12 @@ fn pos_weight(pos: usize, n: usize) -> f32 {
 /// Tail features for one spectrum's peaks (engine single-spectrum shape;
 /// train pools the same slots over the key's rows): [ce_med/100 | -1,
 /// ce_known_frac, ce_spread/100, wmean_defect, collide_frac].
-/// `ces` = known CE values (empty = unknown).
+/// `ces` = known CE values (empty = unknown). Thin wrapper over fp_feats
+/// (single definition); kept as the train-side integration pin.
 fn tail_feats(ces: &[f32], known_frac: f32, mz: &[f64], w: &[f32]) -> [f32; 5] {
-    let (ce_med, ce_spread) = if ces.is_empty() {
-        (-1.0, 0.0)
-    } else {
-        let mut s = ces.to_vec();
-        s.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let med = if s.len() % 2 == 1 {
-            s[s.len() / 2]
-        } else {
-            (s[s.len() / 2 - 1] + s[s.len() / 2]) * 0.5
-        };
-        let spread = if s.len() >= 2 {
-            s[s.len() - 1] - s[0]
-        } else {
-            0.0
-        };
-        (med / 100.0, spread / 100.0)
-    };
-    let mut wsum = 0.0f64;
-    let mut wdsum = 0.0f64;
-    let mut seen = [0u8; FP_NBIN];
-    let mut collided = 0usize;
-    let mut total = 0usize;
-    for (&m, &ww) in mz.iter().zip(w.iter()) {
-        if !(m >= 0.0) || m >= FP_NBIN as f64 || !(ww > 0.0) {
-            continue;
-        }
-        total += 1;
-        let frac = m - m.floor();
-        let d = frac.min(1.0 - frac);
-        wsum += ww as f64;
-        wdsum += ww as f64 * d;
-        let b = m as usize;
-        if seen[b] == 1 {
-            collided += 1;
-        } else {
-            seen[b] = 1;
-        }
-    }
-    let defect = if wsum > 0.0 {
-        (wdsum / wsum) as f32
-    } else {
-        0.0
-    };
-    let collide = if total > 0 {
-        collided as f32 / total as f32
-    } else {
-        0.0
-    };
-    [ce_med, known_frac, ce_spread, defect, collide]
+    let c = ce_tail(ces, known_frac);
+    let (d, cc) = defect_collide(mz, w);
+    [c[0], c[1], c[2], d, cc]
 }
 
 // ---------- model ----------
@@ -353,17 +327,20 @@ struct Mlp {
 
 fn load_teacher(path: &str) -> Mlp {
     let b = std::fs::read(path).unwrap_or_else(|e| panic!("train-fp: read teacher {}: {}", path, e));
-    assert!(b.len() >= 16, "train-fp: teacher file too small");
+    assert!(b.len() >= 24, "train-fp: teacher file too small");
     let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
-    assert!(u(0) as u32 == MAGIC && u(4) == FP_INDIM, "train-fp: teacher magic/indim mismatch");
+    assert!(u(0) as u32 == MAGIC && u(4) == FP_INDIM, "train-fp: teacher magic/indim mismatch (need v3 1561-dim)");
     let (hid, out) = (u(8), u(12));
-    assert!(out == FP_OUT && hid > 0 && hid <= 4096, "train-fp: teacher shape");
+    assert!(out == FP_OUT && hid > 0 && hid <= 4096, "train-fp: teacher must be full-space 2048 (pruned teachers unsupported)");
+    let _mask = u32::from_le_bytes([b[16], b[17], b[18], b[19]]);
+    let keep_len = u(20);
+    assert!(keep_len == FP_OUT, "train-fp: teacher must carry the identity keep table");
     let f = |off: usize, n: usize| -> Vec<f32> {
         b.get(off..off + n * 4)
             .map(|s| s.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
             .expect("train-fp: teacher truncated")
     };
-    let mut off = 16;
+    let mut off = 24 + keep_len * 4;
     let w1 = f(off, FP_INDIM * hid);
     off += FP_INDIM * hid * 4;
     let b1 = f(off, hid);
@@ -418,9 +395,29 @@ struct Cfg {
     jobs: usize,
     teacher_mix: f32,
     teacher_weights: Option<String>,
+    // v3 arms (all default = v2 behavior; flags ride inputs.suffix).
+    no_weights: bool,  // A1: P-Out2 ablation
+    no_ce: bool,       // A2: P-In1 ablation
+    no_defect: bool,   // A3: P-In3 ablation
+    adduct: bool,      // B1: P-In2 adduct one-hot
+    inst: bool,        // B4: P-In4 instrument family
+    formula_aux: bool, // B3: P-Out3 aux element-count head
+    prune_freq: f32,   // B2: P-Out1 head prune (train freq threshold, 0 = off)
 }
 
 fn parse_args(args: &[String]) -> Cfg {
+    // Accept `--flag value` and `--flag=value` (suffix-safe: no spaces).
+    let mut flat: Vec<String> = Vec::with_capacity(args.len() * 2);
+    for a in args.iter() {
+        if let Some((k, v)) = a.split_once('=') {
+            if k == "--prune-freq" {
+                flat.push(k.to_string());
+                flat.push(v.to_string());
+                continue;
+            }
+        }
+        flat.push(a.clone());
+    }
     let mut train = None;
     let mut out = None;
     let mut metrics = None;
@@ -433,7 +430,14 @@ fn parse_args(args: &[String]) -> Cfg {
     let mut jobs = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let mut teacher_mix = 0.0f32;
     let mut teacher_weights: Option<String> = None;
-    let mut it = args.iter().peekable();
+    let mut no_weights = false;
+    let mut no_ce = false;
+    let mut no_defect = false;
+    let mut adduct = false;
+    let mut inst = false;
+    let mut formula_aux = false;
+    let mut prune_freq = 0.0f32;
+    let mut it = flat.iter().peekable();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--train" => train = it.next().cloned(),
@@ -448,6 +452,14 @@ fn parse_args(args: &[String]) -> Cfg {
             "--jobs" => jobs = it.next().and_then(|v| v.parse().ok()).expect("train-fp: bad --jobs"),
             "--teacher-mix" => teacher_mix = it.next().and_then(|v| v.parse().ok()).expect("train-fp: bad --teacher-mix"),
             "--teacher-weights" => teacher_weights = it.next().cloned(),
+            "--control" => eprintln!("train-fp: control arm (v2-exact, no ablations)"),
+            "--no-weights" => no_weights = true,
+            "--no-ce" => no_ce = true,
+            "--no-defect" => no_defect = true,
+            "--adduct" => adduct = true,
+            "--inst" => inst = true,
+            "--formula-aux" => formula_aux = true,
+            "--prune-freq" => prune_freq = it.next().and_then(|v| v.parse().ok()).expect("train-fp: bad --prune-freq"),
             _ => {}
         }
     }
@@ -457,6 +469,7 @@ fn parse_args(args: &[String]) -> Cfg {
     }
     assert!(hid > 0 && hid <= 4096, "train-fp: bad hid");
     assert!(batch > 0 && batch <= 4096, "train-fp: bad batch");
+    assert!(prune_freq >= 0.0 && prune_freq < 1.0, "train-fp: bad --prune-freq");
     jobs = jobs.clamp(1, 16);
     Cfg {
         train: train.expect("train-fp: missing --train PARQUET"),
@@ -471,6 +484,13 @@ fn parse_args(args: &[String]) -> Cfg {
         jobs,
         teacher_mix,
         teacher_weights,
+        no_weights,
+        no_ce,
+        no_defect,
+        adduct,
+        inst,
+        formula_aux,
+        prune_freq,
     }
 }
 
@@ -500,6 +520,10 @@ pub fn train_fp_main(raw_args: &[String]) {
     let mut def_wsum: Vec<f64> = Vec::new();
     let mut def_wd: Vec<f64> = Vec::new();
     let mut coll_sum: Vec<f64> = Vec::new();
+    // B1/B4 pools: per-key majority votes (adduct slots 0..=16, inst fam 0..=8).
+    let mut ad_votes: Vec<[u32; N_ADDUCT]> = Vec::new();
+    let mut ad_unknown: Vec<u32> = Vec::new();
+    let mut inst_votes: Vec<[u32; 9]> = Vec::new();
     let mut stamp = vec![0u32; FP_NBIN];
     let mut stamp_mark: u32 = 1;
     let mut rows_done = 0usize;
@@ -514,12 +538,16 @@ pub fn train_fp_main(raw_args: &[String]) {
         let i_int = col("ms2_normalized_intensities");
         let i_prec = col("precursor_mz");
         let i_ce = col("collision_energy_ev");
+        let i_ad = col("adduct");
+        let i_inst = col("instrument_type");
         let c_key = rb.column(i_key).as_ref();
         let c_smi = rb.column(i_smi).as_ref();
         let c_mz = rb.column(i_mz).as_ref();
         let c_int = rb.column(i_int).as_ref();
         let c_prec = rb.column(i_prec).as_ref();
         let c_ce = rb.column(i_ce).as_ref();
+        let c_ad = rb.column(i_ad).as_ref();
+        let c_inst = rb.column(i_inst).as_ref();
         for r in 0..rb.num_rows() {
             let k = str_at(c_key, r, "inchikey14");
             if k.is_empty() {
@@ -544,6 +572,9 @@ pub fn train_fp_main(raw_args: &[String]) {
                     def_wsum.push(0.0);
                     def_wd.push(0.0);
                     coll_sum.push(0.0);
+                    ad_votes.push([0u32; N_ADDUCT]);
+                    ad_unknown.push(0);
+                    inst_votes.push([0u32; 9]);
                     j
                 }
             };
@@ -566,6 +597,25 @@ pub fn train_fp_main(raw_args: &[String]) {
             }
             // P-In1: pool known CE values across the key's rows.
             key_rows[idx] += 1;
+            // B1/B4: per-row adduct + instrument votes (majority wins per key).
+            match str_opt_at(c_ad, r) {
+                Some(s) => {
+                    let slot = adduct_slot(&s);
+                    if slot as usize >= N_ADDUCT {
+                        ad_unknown[idx] += 1;
+                    } else {
+                        ad_votes[idx][slot as usize] += 1;
+                    }
+                }
+                None => ad_unknown[idx] += 1,
+            }
+            match str_opt_at(c_inst, r) {
+                Some(s) => {
+                    let f = inst_fam_id(&s);
+                    inst_votes[idx][f.min(8) as usize] += 1;
+                }
+                None => inst_votes[idx][8] += 1,
+            }
             let cv = ce_vals_at(c_ce, r);
             if !cv.is_empty() {
                 ce_known[idx] += 1;
@@ -616,8 +666,24 @@ pub fn train_fp_main(raw_args: &[String]) {
     let d = FP_INDIM;
     let h = cfg.hid;
     let o = FP_OUT;
+    // Feature mask written to the .bin header (engine zeroes untrained slots).
+    let mut feat_mask: u32 = F_V2;
+    if cfg.no_ce {
+        feat_mask &= !F_CE;
+    }
+    if cfg.no_defect {
+        feat_mask &= !F_DEFECT;
+    }
+    if cfg.adduct {
+        feat_mask |= F_ADDUCT;
+    }
+    if cfg.inst {
+        feat_mask |= F_INST;
+    }
     let mut x: Vec<f32> = vec![0.0; n * d];
     let mut ce_keys = 0usize;
+    let mut ad_keys = 0usize;
+    let mut inst_keys = 0usize;
     for (j, prec_list) in precs.iter().enumerate() {
         let base_b = j * FP_NBIN;
         let base_x = j * d;
@@ -628,43 +694,77 @@ pub fn train_fp_main(raw_args: &[String]) {
         if !ce_pool.is_empty() {
             ce_keys += 1;
         }
-        let (ce_med, ce_spread) = if ce_pool.is_empty() {
-            (-1.0f32, 0.0f32)
-        } else {
-            let med = median_sorted(ce_pool.clone());
-            let mut s = ce_pool.clone();
-            s.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let spread = if s.len() >= 2 {
-                s[s.len() - 1] - s[0]
-            } else {
-                0.0
-            };
-            (med / 100.0, spread / 100.0)
-        };
-        x[base_x + FEAT_CE_MED] = ce_med;
-        x[base_x + FEAT_CE_KNOWN] = if key_rows[j] > 0 {
+        let known_frac = if key_rows[j] > 0 {
             ce_known[j] as f32 / key_rows[j] as f32
         } else {
             0.0
         };
-        x[base_x + FEAT_CE_SPREAD] = ce_spread;
+        let ct = ce_tail(ce_pool, known_frac);
+        x[base_x + FEAT_CE_MED] = if cfg.no_ce { 0.0 } else { ct[0] };
+        x[base_x + FEAT_CE_KNOWN] = if cfg.no_ce { 0.0 } else { ct[1] };
+        x[base_x + FEAT_CE_SPREAD] = if cfg.no_ce { 0.0 } else { ct[2] };
         // P-In3: pooled defect + mean per-row collision fraction.
-        x[base_x + FEAT_DEFECT] = if def_wsum[j] > 0.0 {
+        let defect = if def_wsum[j] > 0.0 {
             (def_wd[j] / def_wsum[j]) as f32
         } else {
             0.0
         };
-        x[base_x + FEAT_COLLIDE] = if key_rows[j] > 0 {
+        let collide = if key_rows[j] > 0 {
             (coll_sum[j] / key_rows[j] as f64) as f32
         } else {
             0.0
         };
+        x[base_x + FEAT_DEFECT] = if cfg.no_defect { 0.0 } else { defect };
+        x[base_x + FEAT_COLLIDE] = if cfg.no_defect { 0.0 } else { collide };
+        // B1: key-majority adduct one-hot (zeros when flag off or all unknown).
+        if cfg.adduct {
+            let mut best = 0usize;
+            let mut best_v = 0u32;
+            let mut tot = 0u32;
+            for (s, &v) in ad_votes[j].iter().enumerate() {
+                tot += v;
+                if v > best_v {
+                    best_v = v;
+                    best = s;
+                }
+            }
+            if tot > 0 {
+                ad_keys += 1;
+                x[base_x + FEAT_ADDUCT + best] = 1.0;
+            }
+        }
+        // B4: key-majority instrument family (sentinel when flag off/unknown).
+        if cfg.inst {
+            let mut best = 8usize;
+            let mut best_v = 0u32;
+            let mut tot = 0u32;
+            for (f, &v) in inst_votes[j].iter().enumerate() {
+                tot += v;
+                if v > best_v {
+                    best_v = v;
+                    best = f;
+                }
+            }
+            if tot > 0 && best < 8 {
+                inst_keys += 1;
+            }
+            let (fam, known) = if tot > 0 && best < 8 {
+                inst_feat(best as u8)
+            } else {
+                (-1.0, 0.0)
+            };
+            x[base_x + FEAT_INST_FAM] = fam;
+            x[base_x + FEAT_INST_KNOWN] = known;
+        }
     }
     drop(bins);
     drop(precs);
     drop(ces);
     drop(stamp);
-    hb(&t0, "features", &format!("keys={} dim={} ce_keys={}", n, d, ce_keys));
+    drop(ad_votes);
+    drop(ad_unknown);
+    drop(inst_votes);
+    hb(&t0, "features", &format!("keys={} dim={} mask={} ce_keys={} ad_keys={} inst_keys={}", n, d, feat_mask, ce_keys, ad_keys, inst_keys));
 
     // labels in-process (was: dump-fp subprocess; same chem function)
     let mut ybits: Vec<u64> = vec![0; n * FP_NWORDS];
@@ -686,31 +786,81 @@ pub fn train_fp_main(raw_args: &[String]) {
     eprintln!("train-fp: keys={} train={} holdout={} seed={}", n, train_idx.len(), hold_idx.len(), cfg.seed);
 
     // P-Out2: per-bit positive weights from the TRAIN split only.
-    let mut bit_w = vec![1f32; o];
+    // B2: prune keep-list from the same train-split frequencies.
+    let mut bit_w = vec![1f32; FP_OUT];
     let (mut wmax, mut wsum, mut nup) = (1.0f32, 0.0f64, 0usize);
+    let mut keep: Vec<u32> = (0..FP_OUT as u32).collect();
     {
-        let mut pos = vec![0usize; o];
+        let mut pos = vec![0usize; FP_OUT];
         for &ki in train_idx.iter() {
             let yw = &ybits[ki * FP_NWORDS..(ki + 1) * FP_NWORDS];
-            for k in 0..o {
+            for k in 0..FP_OUT {
                 if ((yw[k / 64] >> (k % 64)) & 1) == 1 {
                     pos[k] += 1;
                 }
             }
         }
         let nt = train_idx.len();
-        for k in 0..o {
-            let w = pos_weight(pos[k], nt);
-            bit_w[k] = w;
-            if w > wmax {
-                wmax = w;
+        // Compact census histogram (10 log-spaced bins over train freq).
+        let mut hist = [0usize; 10];
+        for k in 0..FP_OUT {
+            let f = pos[k] as f64 / nt.max(1) as f64;
+            let b = if f <= 0.0 {
+                0
+            } else {
+                ((f.log10() + 6.0).floor() as usize).min(9)
+            };
+            hist[b] += 1;
+        }
+        eprintln!("train-fp: freq-hist {}", hist.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(","));
+        if cfg.no_weights {
+            eprintln!("train-fp: --no-weights set, all bit weights 1.0 (A1)");
+        } else {
+            for k in 0..FP_OUT {
+                let w = pos_weight(pos[k], nt);
+                bit_w[k] = w;
+                if w > wmax {
+                    wmax = w;
+                }
+                wsum += w as f64;
+                if w > 1.0 {
+                    nup += 1;
+                }
             }
-            wsum += w as f64;
-            if w > 1.0 {
-                nup += 1;
+            eprintln!("train-fp: pos-weights train={} wmax={:.2} wmean={:.3} upweighted={}/{}", nt, wmax, wsum / FP_OUT as f64, nup, FP_OUT);
+        }
+        if cfg.prune_freq > 0.0 {
+            keep = (0..FP_OUT as u32)
+                .filter(|&k| pos[k as usize] as f32 / nt.max(1) as f32 >= cfg.prune_freq)
+                .collect();
+            assert!(!keep.is_empty(), "train-fp: prune threshold killed all bits");
+            eprintln!("train-fp: --prune-freq={} keep={}/{} (B2)", cfg.prune_freq, keep.len(), FP_OUT);
+        }
+    }
+    // Pruned output dim from here on (o == FP_OUT when no pruning).
+    let o = keep.len();
+    let ow = o.div_ceil(64);
+    // Reorder weights into keep order.
+    let bit_w: Vec<f32> = keep.iter().map(|&k| bit_w[k as usize]).collect();
+
+    // B3: aux element-count targets + row mask (train-only regularizer).
+    // Targets from SMILES via formula_counts (same source the engine gate uses).
+    const AUX_W: f32 = 0.3;
+    let aux_on = cfg.formula_aux;
+    let mut aux_t = vec![0f32; n * FORMULA_AUX_N];
+    let mut aux_m = vec![0f32; n];
+    if aux_on {
+        for (j, smi) in smiles.iter().enumerate() {
+            if let Some(fm) = crate::formula_counts(smi) {
+                aux_m[j] = 1.0;
+                for (el, &c) in fm.iter() {
+                    let a = aux_index(el);
+                    aux_t[j * FORMULA_AUX_N + a] += (c.min(50)) as f32 / 50.0;
+                }
             }
         }
-        eprintln!("train-fp: pos-weights train={} wmax={:.2} wmean={:.3} upweighted={}/{}", nt, wmax, wsum / o as f64, nup, o);
+        let covered = aux_m.iter().fold(0usize, |a, &m| a + (m > 0.5) as usize);
+        eprintln!("train-fp: formula-aux coverage={}/{} (B3)", covered, n);
     }
 
     // ---- Phase 4: init (He) + Adam state ----
@@ -727,6 +877,11 @@ pub fn train_fp_main(raw_args: &[String]) {
     }
     let mut b1 = vec![0f32; h];
     let mut b2 = vec![0f32; o];
+    let mut w3 = if aux_on { vec![0f32; h * FORMULA_AUX_N] } else { Vec::new() };
+    let mut b3 = if aux_on { vec![0f32; FORMULA_AUX_N] } else { Vec::new() };
+    for v in w3.iter_mut() {
+        *v = rng.randn() as f32 * s2;
+    }
     let mut m_w1 = vec![0f32; d * h];
     let mut v_w1 = vec![0f32; d * h];
     let mut m_b1 = vec![0f32; h];
@@ -735,11 +890,15 @@ pub fn train_fp_main(raw_args: &[String]) {
     let mut v_w2 = vec![0f32; h * o];
     let mut m_b2 = vec![0f32; o];
     let mut v_b2 = vec![0f32; o];
+    let mut m_w3 = if aux_on { vec![0f32; h * FORMULA_AUX_N] } else { Vec::new() };
+    let mut v_w3 = if aux_on { vec![0f32; h * FORMULA_AUX_N] } else { Vec::new() };
+    let mut m_b3 = if aux_on { vec![0f32; FORMULA_AUX_N] } else { Vec::new() };
+    let mut v_b3 = if aux_on { vec![0f32; FORMULA_AUX_N] } else { Vec::new() };
     let teacher = cfg.teacher_weights.as_deref().map(load_teacher);
     if let Some(t) = &teacher {
         assert!(t.hid <= 4096, "train-fp: teacher hid too big");
     }
-    hb(&t0, "init", &format!("params={}", d * h + h + h * o + o));
+    hb(&t0, "init", &format!("params={} aux={}", d * h + h + h * o + o, if aux_on { h * FORMULA_AUX_N + FORMULA_AUX_N } else { 0 }));
 
     // ---- Phase 5: train ----
     let b1_ad = 0.9f32;
@@ -754,7 +913,7 @@ pub fn train_fp_main(raw_args: &[String]) {
     let mut nzb: Vec<Vec<u16>> = (0..bmax).map(|_| Vec::with_capacity(256)).collect();
     // per-thread partial grads are allocated inside the scope and returned
     // via join (fresh allocs dodge the disjoint-&mut-borrow fight).
-    let mut teach_buf = vec![0f32; o];
+    let mut teach_buf = vec![0f32; FP_OUT];
 
     for pass in 0..cfg.passes {
         // re-shuffle train order per pass (same rng stream, deterministic)
@@ -771,16 +930,18 @@ pub fn train_fp_main(raw_args: &[String]) {
                 xb[s * d..(s + 1) * d].copy_from_slice(&x[ki * d..(ki + 1) * d]);
                 let yb_row = &mut yb[s * o..(s + 1) * o];
                 let yw = &ybits[ki * FP_NWORDS..(ki + 1) * FP_NWORDS];
-                for k in 0..o {
-                    yb_row[k] = ((yw[k / 64] >> (k % 64)) & 1) as f32;
+                for (n, &bit) in keep.iter().enumerate() {
+                    let b = bit as usize;
+                    yb_row[n] = ((yw[b / 64] >> (b % 64)) & 1) as f32;
                 }
-                // teacher mix (dormant 0.0: skipped entirely)
+                // teacher mix (dormant 0.0: skipped entirely; teacher files
+                // are always full-space, mapped through keep here)
                 if cfg.teacher_mix > 0.0 {
                     let teacher = teacher.as_ref().unwrap();
                     teacher_probs(teacher, &xb[s * d..(s + 1) * d], &mut teach_buf);
                     let m = cfg.teacher_mix;
-                    for k in 0..o {
-                        yb_row[k] = (1.0 - m) * yb_row[k] + m * teach_buf[k];
+                    for (n, &bit) in keep_r.iter().enumerate() {
+                        yb_row[n] = (1.0 - m) * yb_row[n] + m * teach_buf[bit as usize];
                     }
                 }
                 // sparse index for the input layer
@@ -799,7 +960,7 @@ pub fn train_fp_main(raw_args: &[String]) {
             // (Fresh allocs per batch dodge the disjoint-&mut-borrow fight;
             // zeroing ~3.5MB/thread/batch is noise next to the matmuls.)
             let rows_per = b.div_ceil(t);
-            let partials: Vec<(Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)> = std::thread::scope(|sc| {
+            let partials: Vec<(Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)> = std::thread::scope(|sc| {
                 let xb_r = &xb[..b * d];
                 let yb_r = &yb[..b * o];
                 let nzb_r = &nzb[..b];
@@ -808,6 +969,12 @@ pub fn train_fp_main(raw_args: &[String]) {
                 let w2_r = &w2;
                 let b2_r = &b2;
                 let bit_w_r = &bit_w;
+                let keep_r = &keep;
+                let w3_r = &w3;
+                let b3_r = &b3;
+                let aux_t_r = &aux_t;
+                let aux_m_r = &aux_m;
+                let ck_r: &[usize] = chunk;
                 let mut handles = Vec::new();
                 for tt in 0..t {
                     let s0 = tt * rows_per;
@@ -820,10 +987,14 @@ pub fn train_fp_main(raw_args: &[String]) {
                         let mut gb2_t = vec![0f32; o];
                         let mut gw1_t = vec![0f32; d * h];
                         let mut gb1_t = vec![0f32; h];
+                        let mut gw3_t = vec![0f32; h * FORMULA_AUX_N];
+                        let mut gb3_t = vec![0f32; FORMULA_AUX_N];
                         // thread-local temporaries
                         let mut hh = vec![0f32; h];
                         let mut z2 = vec![0f32; o];
                         let mut dz2 = vec![0f32; o];
+                        let mut z3 = vec![0f32; FORMULA_AUX_N];
+                        let mut dz3 = vec![0f32; FORMULA_AUX_N];
                         let mut dh = vec![0f32; h];
                         let inv: f32 = 1.0 / (b as f32 * o as f32);
                         for s in s0..s1 {
@@ -880,11 +1051,47 @@ pub fn train_fp_main(raw_args: &[String]) {
                             for k in 0..o {
                                 gb2_t[k] += dz2[k];
                             }
+                            // B3 aux head (train-only regularizer, never shipped):
+                            // forward + masked MSE grads from the same hidden state.
+                            if aux_on {
+                                let ki = ck_r[s];
+                                let m = aux_m_r[ki];
+                                if m > 0.5 {
+                                    let at = &aux_t_r[ki * FORMULA_AUX_N..(ki + 1) * FORMULA_AUX_N];
+                                    for a in 0..FORMULA_AUX_N {
+                                        let mut z = b3_r[a];
+                                        for j in 0..h {
+                                            z += hh[j] * w3_r[j * FORMULA_AUX_N + a];
+                                        }
+                                        z3[a] = z;
+                                        dz3[a] = 2.0 * AUX_W * (z - at[a]) / (b as f32 * FORMULA_AUX_N as f32);
+                                    }
+                                    for j in 0..h {
+                                        let aj = hh[j];
+                                        let gb = j * FORMULA_AUX_N;
+                                        for a in 0..FORMULA_AUX_N {
+                                            gw3_t[gb + a] += aj * dz3[a];
+                                        }
+                                    }
+                                    for a in 0..FORMULA_AUX_N {
+                                        gb3_t[a] += dz3[a];
+                                    }
+                                } else {
+                                    for a in 0..FORMULA_AUX_N {
+                                        dz3[a] = 0.0;
+                                    }
+                                }
+                            }
                             // backprop to hidden
                             for j in 0..h {
                                 let mut acc = 0.0f32;
                                 for k in 0..o {
                                     acc += w2_r[j * o + k] * dz2[k];
+                                }
+                                if aux_on {
+                                    for a in 0..FORMULA_AUX_N {
+                                        acc += w3_r[j * FORMULA_AUX_N + a] * dz3[a];
+                                    }
                                 }
                                 dh[j] = if hh[j] > 0.0 { acc } else { 0.0 };
                             }
@@ -910,7 +1117,7 @@ pub fn train_fp_main(raw_args: &[String]) {
                                 }
                             }
                         }
-                        (gw2_t, gb2_t, gw1_t, gb1_t)
+                        (gw2_t, gb2_t, gw1_t, gb1_t, gw3_t, gb3_t)
                     }));
                 }
                 handles.into_iter().map(|hhh| hhh.join().unwrap()).collect()
@@ -922,7 +1129,7 @@ pub fn train_fp_main(raw_args: &[String]) {
             // w2/b2
             for k in 0..o * h {
                 let mut g = 0.0f32;
-                for (gw2_t, _, _, _) in partials.iter() {
+                for (gw2_t, _, _, _, _, _) in partials.iter() {
                     g += gw2_t[k];
                 }
                 m_w2[k] = b1_ad * m_w2[k] + (1.0 - b1_ad) * g;
@@ -931,7 +1138,7 @@ pub fn train_fp_main(raw_args: &[String]) {
             }
             for k in 0..o {
                 let mut g = 0.0f32;
-                for (_, gb2_t, _, _) in partials.iter() {
+                for (_, gb2_t, _, _, _, _) in partials.iter() {
                     g += gb2_t[k];
                 }
                 m_b2[k] = b1_ad * m_b2[k] + (1.0 - b1_ad) * g;
@@ -941,7 +1148,7 @@ pub fn train_fp_main(raw_args: &[String]) {
             // w1/b1 (only touched rows have nonzero grad; update all h-bias + touched w rows)
             for k in 0..d * h {
                 let mut g = 0.0f32;
-                for (_, _, gw1_t, _) in partials.iter() {
+                for (_, _, gw1_t, _, _, _) in partials.iter() {
                     g += gw1_t[k];
                 }
                 if g != 0.0 {
@@ -956,12 +1163,33 @@ pub fn train_fp_main(raw_args: &[String]) {
             }
             for j in 0..h {
                 let mut g = 0.0f32;
-                for (_, _, _, gb1_t) in partials.iter() {
+                for (_, _, _, gb1_t, _, _) in partials.iter() {
                     g += gb1_t[j];
                 }
                 m_b1[j] = b1_ad * m_b1[j] + (1.0 - b1_ad) * g;
                 v_b1[j] = b2_ad * v_b1[j] + (1.0 - b2_ad) * g * g;
                 b1[j] -= lr_t * m_b1[j] / (v_b1[j].sqrt() + eps);
+            }
+            // B3 aux head Adam update (skipped when off: grad bufs are empty).
+            if aux_on {
+                for k in 0..h * FORMULA_AUX_N {
+                    let mut g = 0.0f32;
+                    for (_, _, _, _, gw3_t, _) in partials.iter() {
+                        g += gw3_t[k];
+                    }
+                    m_w3[k] = b1_ad * m_w3[k] + (1.0 - b1_ad) * g;
+                    v_w3[k] = b2_ad * v_w3[k] + (1.0 - b2_ad) * g * g;
+                    w3[k] -= lr_t * m_w3[k] / (v_w3[k].sqrt() + eps);
+                }
+                for k in 0..FORMULA_AUX_N {
+                    let mut g = 0.0f32;
+                    for (_, _, _, _, _, gb3_t) in partials.iter() {
+                        g += gb3_t[k];
+                    }
+                    m_b3[k] = b1_ad * m_b3[k] + (1.0 - b1_ad) * g;
+                    v_b3[k] = b2_ad * v_b3[k] + (1.0 - b2_ad) * g * g;
+                    b3[k] -= lr_t * m_b3[k] / (v_b3[k].sqrt() + eps);
+                }
             }
             if bi % 50 == 0 || bi + 1 == nb {
                 hb(&t0, "train", &format!("pass={}/{} batch={}/{} rows={}", pass + 1, cfg.passes, bi + 1, nb, (bi + 1) * bmax));
@@ -990,7 +1218,7 @@ pub fn train_fp_main(raw_args: &[String]) {
             }
             hh[j] = if acc > 0.0 { acc } else { 0.0 };
         }
-        let mut bits = vec![0u64; FP_NWORDS];
+        let mut bits = vec![0u64; ow];
         for k in 0..o {
             let mut s = b2[k];
             for j in 0..h {
@@ -1001,7 +1229,16 @@ pub fn train_fp_main(raw_args: &[String]) {
             }
         }
         preds.push(bits);
-        trues.push(ybits[ki * FP_NWORDS..(ki + 1) * FP_NWORDS].to_vec());
+        // Trues mapped through the same keep-list (identity when no pruning).
+        let yw = &ybits[ki * FP_NWORDS..(ki + 1) * FP_NWORDS];
+        let mut tw = vec![0u64; ow];
+        for (n, &bit) in keep.iter().enumerate() {
+            let b = bit as usize;
+            if ((yw[b / 64] >> (b % 64)) & 1) == 1 {
+                tw[n / 64] |= 1u64 << (n % 64);
+            }
+        }
+        trues.push(tw);
     }
     fn tani(a: &[u64], b: &[u64]) -> f64 {
         let (mut inter, mut union) = (0u32, 0u32);
@@ -1027,9 +1264,13 @@ pub fn train_fp_main(raw_args: &[String]) {
     eprintln!("{}", if accept { "ACCEPT" } else { "REJECT" });
 
     if accept {
-        let mut buf: Vec<u8> = Vec::with_capacity(16 + (d * h + h + h * o + o) * 4);
-        for v in [MAGIC, d as u32, h as u32, o as u32] {
+        let mut buf: Vec<u8> = Vec::with_capacity(24 + keep.len() * 4 + (d * h + h + h * o + o) * 4);
+        for v in [MAGIC, d as u32, h as u32, o as u32, feat_mask] {
             buf.extend_from_slice(&v.to_le_bytes());
+        }
+        buf.extend_from_slice(&(keep.len() as u32).to_le_bytes());
+        for &k in keep.iter() {
+            buf.extend_from_slice(&k.to_le_bytes());
         }
         for v in w1.iter().chain(b1.iter()).chain(w2.iter()).chain(b2.iter()) {
             buf.extend_from_slice(&v.to_le_bytes());
@@ -1047,8 +1288,8 @@ pub fn train_fp_main(raw_args: &[String]) {
         }
     }
     let js = format!(
-        "{{\"real\": {:.6}, \"shuffled\": {:.6}, \"margin\": {:.6}, \"accept\": {}, \"keys\": {}, \"seed\": {}, \"backend\": \"rust\", \"indim\": {}, \"wmax\": {:.2}, \"wmean\": {:.4}, \"nup\": {}, \"ce_keys\": {}}}",
-        real, shuf, margin, if accept { "true" } else { "false" }, n, cfg.seed, FP_INDIM, wmax, wsum / o as f64, nup, ce_keys
+        "{{\"real\": {:.6}, \"shuffled\": {:.6}, \"margin\": {:.6}, \"accept\": {}, \"keys\": {}, \"seed\": {}, \"backend\": \"rust\", \"indim\": {}, \"mask\": {}, \"out\": {}, \"wmax\": {:.2}, \"wmean\": {:.4}, \"nup\": {}, \"ce_keys\": {}, \"ad_keys\": {}, \"inst_keys\": {}, \"aux\": {}, \"prune\": {:.4}}}",
+        real, shuf, margin, if accept { "true" } else { "false" }, n, cfg.seed, FP_INDIM, feat_mask, o, wmax, wsum / FP_OUT as f64, nup, ce_keys, ad_keys, inst_keys, if aux_on { "true" } else { "false" }, cfg.prune_freq
     );
     std::fs::write(&cfg.metrics, js.as_bytes()).expect("train-fp: write metrics");
     hb(&t0, "done", &format!("accept={}", accept));
@@ -1091,16 +1332,24 @@ mod train_fp_tests {
 
     #[test]
     fn bin_layout_matches_engine_loader() {
-        // engine asserts magic + indim + out==2048; our header must satisfy it.
+        // engine asserts magic + indim + out + mask + keep table; our header
+        // must satisfy the v3 layout exactly.
         let h = 4usize;
         let mut buf: Vec<u8> = Vec::new();
-        for v in [MAGIC, FP_INDIM as u32, h as u32, FP_OUT as u32] {
+        for v in [MAGIC, FP_INDIM as u32, h as u32, FP_OUT as u32, F_V2] {
             buf.extend_from_slice(&v.to_le_bytes());
+        }
+        buf.extend_from_slice(&(FP_OUT as u32).to_le_bytes()); // keep_len
+        for k in 0..FP_OUT as u32 {
+            buf.extend_from_slice(&k.to_le_bytes()); // identity keep
         }
         let u = |i: usize| u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]) as usize;
         assert_eq!(u(0) as u32, MAGIC);
         assert_eq!(u(4), FP_INDIM);
         assert_eq!(u(12), FP_OUT);
+        assert_eq!(u(16) as u32, F_V2);
+        assert_eq!(u(20), FP_OUT);
+        assert_eq!(buf.len(), 24 + FP_OUT * 4);
     }
 
     #[test]
