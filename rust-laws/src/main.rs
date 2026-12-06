@@ -481,7 +481,6 @@ fn main() {
         out.push_str(&format!("[\"{}\",\"{}\"]", esc(&names[pairs[*p].0]), esc(&names[pairs[*p].1])));
     }
     out.push_str("]}}");
-    out.push('}');
     std::fs::write(&args[2], out).expect("write verdict");
     println!("n50battery ok");
 }
