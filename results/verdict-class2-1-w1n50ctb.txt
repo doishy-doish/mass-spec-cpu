@@ -1,0 +1,2 @@
+GREEN
+results/class2-1-w1n50ctb.json engine=rust n=25 mrr=0.0623 lib=0.0185 analog=0.2513 stein=0.0185 mass=0.1016 cleav=0.5117 fp=0.0677 entw=0.0673 lgbmb=0.6442 zw=0.0623 swap=0.240 pure=0.0238 libce=0.0190 ent=0.0185 gate=0.0673 tani_top1=0.2708 tani_best=0.6165 tani_med=0.5429 tani_hit08=0.4000 tani_shuf=0.2468 qhit_lib=0001000000010100000010010 qhit_z=0101010000011100000011011
