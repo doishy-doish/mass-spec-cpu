@@ -1,0 +1,26 @@
+name: n50-rust
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  battery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: build + unit-oracles
+        run: |
+          cd rust-laws && cargo test --release
+      - name: run N50 battery
+        run: |
+          cd rust-laws && cargo build --release
+          ./target/release/n50battery tests/data/n50-battery-input.json /tmp/n50battery-verdict.json
+          cat /tmp/n50battery-verdict.json | head -c 2000
+          echo
+      - name: upload verdict
+        uses: actions/upload-artifact@v4
+        with:
+          name: n50battery-verdict
+          path: /tmp/n50battery-verdict.json
