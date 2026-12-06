@@ -1,0 +1,15 @@
+[package]
+name = "rust-laws"
+version = "0.1.0"
+edition = "2021"
+
+# No dependencies: pure std, deterministic math. The battery must build
+# offline and behave bit-identically on every host.
+
+[[bin]]
+name = "n50battery"
+path = "src/main.rs"
+
+[lib]
+name = "rust_laws"
+path = "src/lib.rs"
