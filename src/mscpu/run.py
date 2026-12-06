@@ -1174,6 +1174,13 @@ def main() -> None:
             sf.write("STARTED mask=" + str(a.mask) + " shard=" + str(a.shard) + "\n")
     except Exception:
         pass
+    # FAIL-FAST arm/mask (M318: misuse refused post-LOAD wasted full setup +
+    # 6.4GB load; same refusal set, seconds not minutes. Late guards kept below.)
+    _ff_arm = str(getattr(a, "arm", "blind") or "blind")
+    if _ff_arm == "t2" and a.mask != "class2":
+        raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ") -- refire with mask=class2")
+    if _ff_arm == "sub" and a.mask != "class3":
+        raise SystemExit("ARM-MISUSE: --arm=sub is class3-only (mask=" + str(a.mask) + ") -- refire with mask=class3")
     # PROBE-V2: engine preflight â fail loud in seconds if the build step
     # produced no binary, instead of dying after LOAD with FileNotFoundError.
     _bin_ok = os.path.isfile(a.rust_bin) and os.access(a.rust_bin, os.X_OK)
@@ -1247,9 +1254,9 @@ def main() -> None:
                   + " but --arm=blind; honoring suffix this run â "
                   + "pass --arm explicitly next time", flush=True)
     if _arm == "t2" and a.mask != "class2":
-        raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ")")
+        raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ") -- refire with mask=class2")
     if _arm == "sub" and a.mask != "class3":
-        raise SystemExit("ARM-MISUSE: --arm=sub is class3-only (mask=" + str(a.mask) + ")")
+        raise SystemExit("ARM-MISUSE: --arm=sub is class3-only (mask=" + str(a.mask) + ") -- refire with mask=class3")
     if _pb and _t2:
         raise SystemExit("ARM-MISUSE: -pb and -t2 are exclusive arms (overlap vs true-novelty)")
     print("ARM-RESOLVED arm=" + _arm + " pb=" + str(bool(_pb)) + " t2=" + str(bool(_t2))
