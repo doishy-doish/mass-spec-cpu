@@ -602,7 +602,7 @@ mod tests {
         assert_eq!(random_mean_mrr(40, 25), 0.09539895444383767);
         assert_eq!(random_mean_mrr(21, 25), 0.17358850975060616);
         assert_eq!(random_median_mrr(97, 25), 0.0); // median 49 past k
-        assert_eq!(random_median_mrr(21, 25), 0.047619047619047616);
+        assert_eq!(random_median_mrr(21, 25), 1.0 / 11.0); // median 11 in k
     }
 
     #[test]
@@ -704,11 +704,11 @@ mod tests {
 
     #[test]
     fn proposer_smoke() {
-        // M1784 banked: C6H12O6 @~1ppm -> N=5 rank=1 beats_random.
+        // M1788 banked: C6H12O6 @~1ppm, tight DBE cap + parity -> N=3 rank=1.
         let truth = parse_formula("C6H12O6").unwrap();
         let m = mass_f64(&truth).unwrap();
         let r = proposer_rank(m * (1.0 + 1e-6), &truth, 8500);
-        assert_eq!((r.n, r.rank), (5, 1));
+        assert_eq!((r.n, r.rank), (3, 1));
         assert!(r.beats);
     }
 
