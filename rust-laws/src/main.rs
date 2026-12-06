@@ -394,7 +394,7 @@ fn main() {
     en_.sort_unstable();
     er.sort_unstable();
     let md = |mut v: Vec<i64>| -> i64 { v.sort_unstable(); v[v.len() / 2] };
-    out.push_str(&format!("}},\"edge\":{{\"n\":{},\"center_med_rank\":{},\"edge_med_rank\":{},\"edge_worse\":{}}},",
+    out.push_str(&format!("],\"edge\":{{\"n\":{},\"center_med_rank\":{},\"edge_med_rank\":{},\"edge_worse\":{}}},",
         allq.len(), md(cr), md(er), cw));
     out.push_str(&format!("\"terr_max\":{}}},", fnum(terrs[terrs.len() - 1])));
 
