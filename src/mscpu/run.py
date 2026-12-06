@@ -1175,12 +1175,24 @@ def main() -> None:
     except Exception:
         pass
     # FAIL-FAST arm/mask (M318: misuse refused post-LOAD wasted full setup +
-    # 6.4GB load; same refusal set, seconds not minutes. Late guards kept below.)
+    # 6.4GB load; same refusal set, seconds not minutes. Late guards kept below.
+    # Writes PHASE preflight + reason: the smart probe grades by sidecar markers,
+    # so a marker-less early exit would misgrade INFRA (retry) instead of RED (fix).)
     _ff_arm = str(getattr(a, "arm", "blind") or "blind")
+    _ff_msg = None
     if _ff_arm == "t2" and a.mask != "class2":
-        raise SystemExit("ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ") -- refire with mask=class2")
+        _ff_msg = "ARM-MISUSE: --arm=t2 is class2-only (mask=" + str(a.mask) + ") -- refire with mask=class2"
     if _ff_arm == "sub" and a.mask != "class3":
-        raise SystemExit("ARM-MISUSE: --arm=sub is class3-only (mask=" + str(a.mask) + ") -- refire with mask=class3")
+        _ff_msg = "ARM-MISUSE: --arm=sub is class3-only (mask=" + str(a.mask) + ") -- refire with mask=class3"
+    if _ff_msg is not None:
+        print(_ff_msg, flush=True)
+        _audit_phase("preflight")
+        try:
+            with open(_STATUS_PATH, "a") as _sf:
+                _sf.write(_ff_msg + "\n")
+        except Exception:
+            pass
+        raise SystemExit(_ff_msg)
     # PROBE-V2: engine preflight â fail loud in seconds if the build step
     # produced no binary, instead of dying after LOAD with FileNotFoundError.
     _bin_ok = os.path.isfile(a.rust_bin) and os.access(a.rust_bin, os.X_OK)
