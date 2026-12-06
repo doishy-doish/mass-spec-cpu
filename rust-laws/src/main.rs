@@ -403,21 +403,28 @@ fn main() {
     let unames = |uni: &[usize], nm: &[String]| -> Vec<String> {
         uni.iter().map(|&i| nm[i].clone()).collect()
     };
-    let b4 = score_universe(n50, &uni10, &keeps, &unames(&uni10, &names));
+    let is_base: Vec<bool> = names.iter().map(|n| {
+        n == "mass window 8.5ppm" || n == "valence/DBE feasibility" || n == "closed-shell electron parity"
+    }).collect();
+    let b4 = score_universe(n50, &uni10, &keeps, &unames(&uni10, &names), &is_base);
     let mut uni11 = uni10.clone();
     uni11.push(10);
-    let b4c = score_universe(n50, &uni11, &keeps, &unames(&uni11, &names));
+    let b4c = score_universe(n50, &uni11, &keeps, &unames(&uni11, &names), &is_base);
     // candidates A/B: temp keeps appended in-memory (same as Python probes).
     let mut keeps_a = keeps.clone();
     keeps_a.push(0.7);
     let mut names_a = unames(&(0..10).collect::<Vec<usize>>(), &names);
     names_a.push("candidate-A reaction-network co-occurrence".to_string());
-    let b4a = score_universe(n50, &(0..11).collect::<Vec<usize>>(), &keeps_a, &names_a);
+    let mut is_base_a = is_base[..10].to_vec();
+    is_base_a.push(false);
+    let b4a = score_universe(n50, &(0..11).collect::<Vec<usize>>(), &keeps_a, &names_a, &is_base_a);
     let mut keeps_b = keeps.clone();
     keeps_b.push(0.75);
     let mut names_b = unames(&(0..10).collect::<Vec<usize>>(), &names);
     names_b.push("candidate-B independent-physics product".to_string());
-    let b4b = score_universe(n50, &(0..11).collect::<Vec<usize>>(), &keeps_b, &names_b);
+    let mut is_base_b = is_base[..10].to_vec();
+    is_base_b.push(false);
+    let b4b = score_universe(n50, &(0..11).collect::<Vec<usize>>(), &keeps_b, &names_b, &is_base_b);
     out.push_str(&format!("\"B4\":{{\"u10\":{},\"u11\":{},\"candA\":{},\"candB\":{}}},", b4, b4c, b4a, b4b));
 
     // B5: fit LS + LAD on real rows, re-rank check.
@@ -509,8 +516,15 @@ fn walk_levels(qs: &[Q], ix: &[usize], strikes: i64, pp: i64) -> (usize, Option<
     (handled, stuck, false)
 }
 
-fn score_universe(base: &[(String, i64, i64)], uni: &[usize], keeps: &[f64], dnames: &[String]) -> String {
-    // base_laws (mass/valence/parity) not in uni -> ek = full product.
+fn score_universe(base: &[(String, i64, i64)], uni: &[usize], keeps: &[f64], dnames: &[String], is_base: &[bool]) -> String {
+    // Survivor-conditional discipline (R12): laws already enforced by the base
+    // proposer (mass window, valence, parity) contribute NO extra keep — same
+    // exclusion as Python extra_keep_for_combo over BASE_LAWS_FOR_PROPOSER.
+    let ek_of = |combo: &[usize]| -> f64 {
+        let kk: Vec<f64> = combo.iter().map(|&i| keeps[i]).collect();
+        let bb: Vec<bool> = combo.iter().map(|&i| is_base[i]).collect();
+        extra_keep_excl(&kk, &bb)
+    };
     let mut best_nh = 0usize;
     let mut best_names: Vec<String> = vec![];
     let mut best_nl = usize::MAX;
@@ -521,8 +535,7 @@ fn score_universe(base: &[(String, i64, i64)], uni: &[usize], keeps: &[f64], dna
     let mut cheap_ek = f64::INFINITY;
     for c in all_masks(uni.len()) {
         let combo: Vec<usize> = c.iter().map(|&k| uni[k]).collect();
-        let kk: Vec<f64> = combo.iter().map(|&i| keeps[i]).collect();
-        let ek = extra_keep(&kk);
+        let ek = ek_of(&combo);
         let mut handled = 0usize;
         let mut miss = 0i64;
         for (_, n, r) in base.iter() {
