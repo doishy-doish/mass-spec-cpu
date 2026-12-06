@@ -289,6 +289,19 @@ pub fn extra_keep(keeps: &[f64]) -> f64 {
     combo_predict(1.0, keeps)
 }
 
+/// Extra keep with base-proposer exclusion (mirrors Python
+/// extra_keep_for_combo over BASE_LAWS_FOR_PROPOSER): laws already enforced
+/// by the proposer contribute nothing.
+pub fn extra_keep_excl(keeps: &[f64], is_base: &[bool]) -> f64 {
+    let mut ek = 1.0;
+    for (i, k) in keeps.iter().enumerate() {
+        if !is_base.get(i).copied().unwrap_or(false) && *k > 0.0 && *k <= 1.0 {
+            ek *= *k;
+        }
+    }
+    ek
+}
+
 /// Every non-empty/all subset bitmask in ascending mask order (== Python
 /// range(1<<m) with names[i] on bit i). m <= 20 like Python.
 pub fn all_masks(m: usize) -> Vec<Vec<usize>> {
@@ -700,6 +713,14 @@ mod tests {
         for i in 0..10 {
             assert!((f.keeps[i] - keeps[i]).abs() < 1e-6, "{} {}", i, f.keeps[i]);
         }
+    }
+
+    #[test]
+    fn base_exclusion_oracle() {
+        // R12 discipline: mass/valence/parity are base -> extra keep 1.0.
+        assert_eq!(extra_keep_excl(&[0.4128], &[true]), 1.0);
+        assert_eq!(extra_keep_excl(&[0.5, 0.6], &[false, false]), 0.3);
+        assert_eq!(extra_keep_excl(&[0.4128, 0.5], &[true, false]), 0.5);
     }
 
     #[test]
