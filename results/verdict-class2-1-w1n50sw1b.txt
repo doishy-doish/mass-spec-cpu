@@ -1,0 +1,2 @@
+GREEN
+results/class2-1-w1n50sw1b.json engine=rust n=25 mrr=0.0620 lib=0.0500 analog=0.2234 stein=0.0500 mass=0.1596 cleav=0.3878 fp=0.1074 entw=0.1321 lgbmb=0.4551 zw=0.0620 swap=0.200 pure=0.0541 libce=0.0501 ent=0.0500 gate=0.1321 tani_top1=0.2605 tani_best=0.5829 tani_med=0.4861 tani_hit08=0.4000 tani_shuf=0.2426 sword=on cand=2202/1134 fb=0.0 qhit_lib=0101000001000100000011011 qhit_z=0101000001000101001011011
