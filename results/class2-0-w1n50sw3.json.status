@@ -1,0 +1,73 @@
+STARTED mask=class2 shard=0
+ENGINE-UP ok=True size=11901656 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=37 memavail_mb=14315
+PHASE load rss_mb=6429 memavail_mb=8651
+PHASE split rss_mb=6566 memavail_mb=8504
+PHASE skeys rss_mb=6591 memavail_mb=8489
+PHASE select rss_mb=7323 memavail_mb=7571
+LEAKAUDIT truths=50 skeyset=50 cand=30 pool=0 libspec=0 libmeta=50 subspec=0 submeta=30
+LEAKROW ABUQNPVJNBHYLI skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ADHVEXKZNISCCA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW AFEZSWKISRJVFA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW AKFQHPFIQAZEOT skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ANSQLCXJPDTRPV skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW AROUHPYSKNTRAZ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW AUWWRHPMNXYASJ skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW AZOZHLNRSQPTEA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW BVHQMSNEZHUZCU skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW BYNZPKXNVQZKIW skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW CEBNROKMMBLMQO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW DAHQLGXFWJOHHF skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FGDOXWSBEQSRHR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FGJXLFIKLMZISO skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW HFJYKSBBMADWBL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HNFIDILOPUHYOB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HRXCXBYKYQSHQP skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW IFTMWQMVWUAUQF skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW IKVNJJADRCBRNC skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW KNWQDNFNWQCQNX skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KTGFVBXROBKCHL skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW LFOQOGULRVWWMB skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW MQFADXKNUQPXOU skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW NETHBZKIZCOKPZ skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW NJHJRBNZPKOJLS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW NSMCYCSVQHAJBH skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW OCMGDBYFQWMTNS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ODUDEKCGWRJBBW skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW OKKGCNFYXCXGCR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ONWRILOVIDIOOM skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW PRCIFNAAJAGPOT skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW PWSZZJPYBIJCEO skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW QHEBYNVJQWSAMH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QKDFSZLTQVIQIB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QQRXACBIYAJZHU skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW QRXXWHICJOIIAR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RFLHSQMQTDMBQE skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RFNXEHMAUZTXEX skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW SREHOAJDTDQFEJ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW SRIAYIXOOMZZKL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW UGUWFPSRBYLSIL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW VKQKGENVPBBZPC skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW VMFXQXIUTOGJSB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WFLBESHXGXQWGM skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WHWTWFUHQDZCOR skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW WMHPLDUWLBXYSE skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WPTKYGMSUNZKDW skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW XVZVTGBUJTVJLX skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW YKHCKEVTKOMGFV skeyset=1 cand=0 pool=0 lib=meta sub=absent
+LEAKROW ZHEXSKPTHVKHOI skeyset=1 cand=0 pool=0 lib=meta sub=absent
+PHASE preload rss_mb=7300 memavail_mb=5867
+PRECOMPUTE-DONE queries=50
+QUERY done=5 of=50
+QUERY done=10 of=50
+QUERY done=15 of=50
+QUERY done=20 of=50
+QUERY done=25 of=50
+QUERY done=30 of=50
+QUERY done=35 of=50
+QUERY done=40 of=50
+QUERY done=45 of=50
+QUERY done=50 of=50
+PHASE subscore rss_mb=1043 memavail_mb=12199
+PHASE write rss_mb=1043 memavail_mb=12262
+DONE n=50
