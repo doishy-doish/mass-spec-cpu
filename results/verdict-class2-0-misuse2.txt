@@ -1,0 +1,7 @@
+RED
+no output file (looked for results/class2-0-misuse2.json)
+sidecar started=True precompute=False sigterm=False
+orderly preflight stop with no output - deterministic env/config refusal, do NOT retry, fix the cause
+STARTED mask=class2 shard=0
+PHASE preflight rss_mb=37 memavail_mb=14450
+ARM-MISUSE: --arm=sub is class3-only (mask=class2) -- refire with mask=class3

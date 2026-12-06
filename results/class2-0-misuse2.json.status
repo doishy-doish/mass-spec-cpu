@@ -1,0 +1,3 @@
+STARTED mask=class2 shard=0
+PHASE preflight rss_mb=37 memavail_mb=14450
+ARM-MISUSE: --arm=sub is class3-only (mask=class2) -- refire with mask=class3
