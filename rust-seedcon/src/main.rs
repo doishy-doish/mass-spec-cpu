@@ -501,7 +501,8 @@ fn main() {
         let hm = h_max(&r.formula);
         let (pmz, pit) = clean(&r.mz, &r.it, r.prec);
         let shmz: Vec<f64> = pmz.iter().map(|v| v + (rng.f64() - 0.5) * 40.0).collect();
-        let mut byi: Vec<(f64, f64)> = pmz.iter().cloned().zip(pit.iter().cloned()).collect();
+        // (intensity, mz): top-5 by INTENSITY desc (JS byI=[it,mz] order; mz-sort here was a port bug)
+        let mut byi: Vec<(f64, f64)> = pit.iter().cloned().zip(pmz.iter().cloned()).collect();
         byi.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
         let top: Vec<f64> = byi.iter().take(5).map(|p| p.1).collect();
         let cnts: Vec<usize> = top.iter().map(|p| subformula_count(&counts, hm, *p, 0.05)).collect();
