@@ -1,0 +1,52 @@
+name: seedcon
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "subcommand"
+        default: "calib"
+        type: choice
+        options: [calib]
+      sliceA:
+        description: "fixture slice start"
+        default: "0"
+      sliceB:
+        description: "fixture slice end"
+        default: "40"
+      seed:
+        description: "rng seed"
+        default: "1234"
+      ng:
+        description: "graphs per mol per arm"
+        default: "200"
+permissions:
+  contents: write
+jobs:
+  seedcon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: build + self-test
+        run: |
+          set -e
+          cd rust-seedcon
+          cargo test --release 2>&1 | tail -15
+      - name: run
+        run: |
+          set -e
+          OUT="results/seedcon-${{ inputs.task }}-${{ inputs.sliceA }}-${{ inputs.sliceB }}-s${{ inputs.seed }}-ng${{ inputs.ng }}.txt"
+          mkdir -p results
+          ./rust-seedcon/target/release/seedcon ${{ inputs.task }} data/seedcon-fixture40.txt ${{ inputs.sliceA }} ${{ inputs.sliceB }} ${{ inputs.seed }} ${{ inputs.ng }} | tee "$OUT"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seedcon-${{ inputs.sliceA }}-${{ inputs.sliceB }}-s${{ inputs.seed }}
+          path: ${{ env.OUT }}
+      - name: commit results
+        run: |
+          git config user.name "mscpu"
+          git config user.email "mscpu@users.noreply.github.com"
+          git add results/seedcon-*.txt
+          git diff --cached --quiet || git commit -m "seedcon ${{ inputs.task }} slice ${{ inputs.sliceA }}-${{ inputs.sliceB }} seed ${{ inputs.seed }} ng ${{ inputs.ng }}"
+          git push
