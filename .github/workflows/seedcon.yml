@@ -49,10 +49,12 @@ jobs:
           echo "CODE=$CODE" >> "$GITHUB_ENV"
           exit $CODE
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: seedcon-${{ inputs.sliceA }}-${{ inputs.sliceB }}-s${{ inputs.seed }}
           path: ${{ env.OUT }}
       - name: commit results
+        if: always()
         run: |
           git config user.name "mscpu"
           git config user.email "mscpu@users.noreply.github.com"
