@@ -98,6 +98,14 @@ fn h_max(s: &str) -> u32 {
     h
 }
 
+/// DBE from a packed-order count vector (SUBFORMULA dbe - full-formula dbe here
+/// was a port bug: it never filters; caught by parity_subformula_counts).
+fn dbe_cc(cc: &[u32; 10]) -> f64 {
+    (cc[0] as f64) - ((cc[1] + cc[4] + cc[5] + cc[6] + cc[7]) as f64) / 2.0
+        + (cc[2] as f64) / 2.0
+        + 1.0
+}
+
 fn dbe(counts: &[(usize, u32)], h: u32) -> f64 {
     let mut c = 0u32;
     let mut n = 0u32;
@@ -375,7 +383,7 @@ fn subformula_count(counts: &[(usize, u32)], hmax: u32, peak: f64, tol: f64) -> 
             for h in 0..=hmax {
                 let mut c2 = cc;
                 c2[1] = h;
-                if (m + (h as f64) * HM + PROTON - peak).abs() <= tol && dbe(counts, h) >= 0.0
+                if (m + (h as f64) * HM + PROTON - peak).abs() <= tol && dbe_cc(&c2) >= 0.0
                 {
                     keys.push(pack(&c2));
                 }
@@ -402,7 +410,7 @@ fn subformula_keys(counts: &[(usize, u32)], hmax: u32, peak: f64, tol: f64) -> V
             for h in 0..=hmax {
                 let mut c2 = cc;
                 c2[1] = h;
-                if (m + (h as f64) * HM + PROTON - peak).abs() <= tol && dbe(counts, h) >= 0.0
+                if (m + (h as f64) * HM + PROTON - peak).abs() <= tol && dbe_cc(&c2) >= 0.0
                 {
                     keys.push(pack(&c2));
                 }
