@@ -1,0 +1,26 @@
+   Compiling seedcon v0.1.0 (/home/runner/work/mass-spec-cpu/mass-spec-cpu/rust-seedcon)
+error[E0382]: use of moved value: `cand`
+   --> src/main.rs:525:33
+    |
+515 |                 let cand = gen_graph(&counts, &mut rng);
+    |                     ----   ---------------------------- this reinitialization might get skipped
+    |                     |
+    |                     move occurs because `cand` has type `Graph`, which does not implement the `Copy` trait
+...
+522 |                     gsel = Some(cand);
+    |                                 ---- value moved here
+...
+525 |                     gsel = Some(cand);
+    |                                 ^^^^ value used here after move
+    |
+note: if `Graph` implemented `Clone`, you could clone the value
+   --> src/main.rs:140:1
+    |
+140 | struct Graph {
+    | ^^^^^^^^^^^^ consider implementing `Clone` for this type
+...
+522 |                     gsel = Some(cand);
+    |                                 ---- you could clone this value
+
+For more information about this error, try `rustc --explain E0382`.
+error: could not compile `seedcon` (bin "seedcon" test) due to 1 previous error
