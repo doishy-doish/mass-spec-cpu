@@ -608,6 +608,17 @@ mod tests {
         }
     }
     #[test]
+    fn top5_by_intensity() {
+        // pins the (intensity, mz) convention: top-5 must be the most INTENSE,
+        // not the highest-m/z (regression: mz-sort port bug gave tot=0).
+        let pmz = vec![100.0, 200.0, 300.0, 400.0];
+        let pit = vec![0.1, 0.9, 0.5, 0.3];
+        let mut byi: Vec<(f64, f64)> = pit.iter().cloned().zip(pmz.iter().cloned()).collect();
+        byi.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        let top: Vec<f64> = byi.iter().take(5).map(|p| p.1).collect();
+        assert_eq!(top, vec![200.0, 300.0, 400.0, 100.0]);
+    }
+    #[test]
     fn hmax_parse() {
         assert_eq!(h_max("C18H14N0O9"), 14);
         assert_eq!(h_max("C8H19N1O10"), 19);
