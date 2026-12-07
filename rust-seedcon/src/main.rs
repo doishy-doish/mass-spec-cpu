@@ -478,12 +478,188 @@ fn covers_count(g: &Graph, peak_keys: &[Vec<u64>]) -> usize {
     hit
 }
 
+fn unpack(k: u64) -> [u32; 10] {
+    let mut c = [0u32; 10];
+    for i in 0..10 {
+        c[i] = ((k >> (6 * i)) & 63) as u32;
+    }
+    c
+}
+
+/// Merge-constructor (piece 2): build TOWARD peaks. Take subformula blocks from
+/// top-3 peaks (random fitting candidates, 20 tries each), realize each as a
+/// random tree, connect blocks + leftover atoms (valence-respecting, 20 tries;
+/// leftovers stay disconnected if no valence — allowed, salts exist), H-fill.
+fn merge_graph(counts: &[(usize, u32)], peak_keys: &[Vec<u64>], rng: &mut Rng) -> Graph {
+    let mut budget = [0u32; 10];
+    for &(e, k) in counts {
+        budget[e] = k;
+    }
+    let mut blocks: Vec<[u32; 10]> = Vec::new();
+    for pk in peak_keys.iter().take(3) {
+        if pk.is_empty() {
+            continue;
+        }
+        let mut chosen: Option<[u32; 10]> = None;
+        for _ in 0..20 {
+            let c = unpack(pk[rng.below(pk.len())]);
+            let mut ok = true;
+            for i in 0..10 {
+                if i == 1 {
+                    continue;
+                }
+                if c[i] > budget[i] {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                chosen = Some(c);
+                break;
+            }
+        }
+        if let Some(c) = chosen {
+            for i in 0..10 {
+                if i != 1 {
+                    budget[i] -= c[i];
+                }
+            }
+            blocks.push(c);
+        }
+    }
+    let mut el: Vec<usize> = Vec::new();
+    let mut adj: Vec<Vec<(usize, u8)>> = Vec::new();
+    let mut deg: Vec<u32> = Vec::new();
+    let mut starts: Vec<usize> = Vec::new();
+    for b in &blocks {
+        starts.push(el.len());
+        for i in 0..10 {
+            if i == 1 {
+                continue;
+            }
+            for _ in 0..b[i] {
+                el.push(i);
+                adj.push(Vec::new());
+                deg.push(0);
+            }
+        }
+        let s = starts[starts.len() - 1];
+        let e = el.len();
+        if e - s > 1 {
+            let mut order = vec![s];
+            let mut rest: Vec<usize> = (s + 1..e).collect();
+            while !rest.is_empty() {
+                let a = order[rng.below(order.len())];
+                let ri = rng.below(rest.len());
+                let bb = rest.remove(ri);
+                adj[a].push((bb, 1));
+                adj[bb].push((a, 1));
+                deg[a] += 1;
+                deg[bb] += 1;
+                order.push(bb);
+            }
+        }
+    }
+    // leftover heavy atoms
+    for i in 0..10 {
+        if i == 1 {
+            continue;
+        }
+        while budget[i] > 0 {
+            el.push(i);
+            adj.push(Vec::new());
+            deg.push(0);
+            budget[i] -= 1;
+        }
+    }
+    // connect: each block after the first attaches one atom to an earlier atom
+    for bi in 1..starts.len() {
+        let s = starts[bi];
+        let e = if bi + 1 < starts.len() { starts[bi + 1] } else { el.len() };
+        if s >= e {
+            continue;
+        }
+        for _ in 0..20 {
+            let a = s + rng.below(e - s);
+            let b = rng.below(s);
+            if deg[a] < VAL[el[a]] && deg[b] < VAL[el[b]] {
+                adj[a].push((b, 1));
+                adj[b].push((a, 1));
+                deg[a] += 1;
+                deg[b] += 1;
+                break;
+            }
+        }
+    }
+    // leftover atoms: attach every still-unattached singleton (single-atom blocks,
+    // leftover atoms) to a random earlier atom with free valence.
+    for idx in 1..el.len() {
+        if deg[idx] > 0 {
+            continue;
+        }
+        // only truly unattached atoms (single-atom blocks, leftovers)
+        let mut in_multi = false;
+        for bi in 0..starts.len() {
+            let s = starts[bi];
+            let e = if bi + 1 < starts.len() { starts[bi + 1] } else { el.len() };
+            if idx >= s && idx < e && e - s > 1 {
+                in_multi = true;
+                break;
+            }
+        }
+        if in_multi {
+            continue;
+        }
+        for _ in 0..20 {
+            let a = rng.below(idx.max(1));
+            if a == idx {
+                continue;
+            }
+            if deg[a] < VAL[el[a]] && deg[idx] < VAL[el[idx]] {
+                adj[a].push((idx, 1));
+                adj[idx].push((a, 1));
+                deg[a] += 1;
+                deg[idx] += 1;
+                break;
+            }
+        }
+    }
+    let h: Vec<u32> = (0..el.len()).map(|a| VAL[el[a]].saturating_sub(deg[a])).collect();
+    Graph { el, adj, h }
+}
+
+/// One seeded-construction graph (rejection sampler toward peak_keys).
+fn sample_seed(counts: &[(usize, u32)], peak_keys: &[Vec<u64>], need: usize, rng: &mut Rng) -> Graph {
+    let mut gsel: Option<Graph> = None;
+    for att in 0..200 {
+        let cand = gen_graph(counts, rng);
+        let c = covers_count(&cand, peak_keys);
+        if c >= need {
+            gsel = Some(cand);
+            break;
+        }
+        if c > 0 && gsel.is_none() {
+            gsel = Some(cand.clone());
+        }
+        if att == 199 {
+            gsel = Some(cand);
+        }
+    }
+    gsel.unwrap_or_else(|| gen_graph(counts, rng))
+}
+
+fn score_graph(g: &Graph, pmz: &[f64], pit: &[f64], shmz: &[f64], rng: &mut Rng) -> (f64, f64) {
+    let ions = frag_ions(g, 2, true, rng);
+    (explained(&ions, pmz, pit, 0.05), explained(&ions, shmz, pit, 0.05))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 2 || args[1] != "calib" {
-        eprintln!("usage: seedcon calib <fixture> <sliceA> <sliceB> <seed> <ng>");
+    if args.len() < 7 || (args[1] != "calib" && args[1] != "merge") {
+        eprintln!("usage: seedcon <calib|merge> <fixture> <sliceA> <sliceB> <seed> <ng>");
         std::process::exit(2);
     }
+    let task = args[1].clone();
     let fixture = args[2].clone();
     let sa: usize = args[3].parse().unwrap();
     let sb: usize = args[4].parse().unwrap();
@@ -492,9 +668,14 @@ fn main() {
     let mut rng = Rng(seed0);
     let all = parse_fixture(&fixture);
     let rows = &all[sa.min(all.len())..sb.min(all.len())];
-    println!("mol\tformula\tnPk\ttot\tmin\tmed\tseed_sep\trand_sep\tlift\tseed_top\trand_top");
+    if task == "calib" {
+        println!("mol\tformula\tnPk\ttot\tmin\tmed\tseed_sep\trand_sep\tlift\tseed_top\trand_top");
+    } else {
+        println!("mol\tformula\tnPk\tmerge_sep\tmerge_top\tmerge_ms\tseed_sep\tseed_top\tseed_ms");
+    }
     let mut lifts: Vec<f64> = Vec::new();
-    let (mut mseed, mut mrand) = (0.0, 0.0);
+    let (mut mseed, mut mrand, mut mmerge) = (0.0, 0.0, 0.0);
+    let (mut tmerge, mut tseed) = (0u128, 0u128);
     let (mut pos, mut neg) = (0, 0);
     for r in rows {
         let counts = parse_f(&r.formula);
@@ -517,37 +698,55 @@ fn main() {
         let peak_keys: Vec<Vec<u64>> =
             top.iter().map(|p| subformula_keys(&counts, hm, *p, 0.05)).collect();
         let need = peak_keys.len().min(2);
+        if task == "merge" {
+            let t0 = std::time::Instant::now();
+            let (mut sms, mut cms, mut bms) = (0.0, 0.0, 0.0);
+            for _ in 0..ng {
+                let g = merge_graph(&counts, &peak_keys, &mut rng);
+                let (s, c) = score_graph(&g, &pmz, &pit, &shmz, &mut rng);
+                sms += s;
+                cms += c;
+                if s > bms {
+                    bms = s;
+                }
+            }
+            let mms = t0.elapsed().as_millis();
+            let t1 = std::time::Instant::now();
+            let (mut ss, mut cs, mut bs) = (0.0, 0.0, 0.0);
+            for _ in 0..ng {
+                let g = sample_seed(&counts, &peak_keys, need, &mut rng);
+                let (s, c) = score_graph(&g, &pmz, &pit, &shmz, &mut rng);
+                ss += s;
+                cs += c;
+                if s > bs {
+                    bs = s;
+                }
+            }
+            let sms2 = t1.elapsed().as_millis();
+            let sepm = (sms - cms) / (ng as f64);
+            let seps = (ss - cs) / (ng as f64);
+            mmerge += sepm;
+            mseed += seps;
+            tmerge += mms;
+            tseed += sms2;
+            println!(
+                "{}\t{}\t{}\t{:.4}\t{:.4}\t{}\t{:.4}\t{:.4}\t{}",
+                r.mol, r.formula, pmz.len(), sepm, bms, mms, seps, bs, sms2
+            );
+            continue;
+        }
         let (mut ss, mut cs, mut bs) = (0.0, 0.0, 0.0);
         let (mut sr2, mut cr2, mut br2) = (0.0, 0.0, 0.0);
         for _ in 0..ng {
-            let mut gsel: Option<Graph> = None;
-            for att in 0..200 {
-                let cand = gen_graph(&counts, &mut rng);
-                let c = covers_count(&cand, &peak_keys);
-                if c >= need {
-                    gsel = Some(cand);
-                    break;
-                }
-                if c > 0 && gsel.is_none() {
-                    gsel = Some(cand.clone());
-                }
-                if att == 199 {
-                    gsel = Some(cand);
-                }
-            }
-            let g = gsel.unwrap_or_else(|| gen_graph(&counts, &mut rng));
-            let ions = frag_ions(&g, 2, true, &mut rng);
-            let s = explained(&ions, &pmz, &pit, 0.05);
-            let c = explained(&ions, &shmz, &pit, 0.05);
+            let g = sample_seed(&counts, &peak_keys, need, &mut rng);
+            let (s, c) = score_graph(&g, &pmz, &pit, &shmz, &mut rng);
             ss += s;
             cs += c;
             if s > bs {
                 bs = s;
             }
             let gr = gen_graph(&counts, &mut rng);
-            let ionsr = frag_ions(&gr, 2, true, &mut rng);
-            let s2 = explained(&ionsr, &pmz, &pit, 0.05);
-            let c2 = explained(&ionsr, &shmz, &pit, 0.05);
+            let (s2, c2) = score_graph(&gr, &pmz, &pit, &shmz, &mut rng);
             sr2 += s2;
             cr2 += c2;
             if s2 > br2 {
@@ -572,15 +771,26 @@ fn main() {
         );
     }
     let n = rows.len() as f64;
-    println!(
-        "SUMMARY n={} meanSeed={:.4} meanRand={:.4} meanLift={:.4} pos={} neg={}",
-        rows.len(),
-        mseed / n,
-        mrand / n,
-        (mseed - mrand) / n,
-        pos,
-        neg
-    );
+    if task == "merge" {
+        println!(
+            "SUMMARY n={} meanMerge={:.4} meanSeed={:.4} mergeMs={} seedMs={}",
+            rows.len(),
+            mmerge / n,
+            mseed / n,
+            tmerge,
+            tseed
+        );
+    } else {
+        println!(
+            "SUMMARY n={} meanSeed={:.4} meanRand={:.4} meanLift={:.4} pos={} neg={}",
+            rows.len(),
+            mseed / n,
+            mrand / n,
+            (mseed - mrand) / n,
+            pos,
+            neg
+        );
+    }
 }
 
 #[cfg(test)]
