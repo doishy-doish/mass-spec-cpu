@@ -1,0 +1,8 @@
+[package]
+name = "seedcon"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "seedcon"
+path = "src/main.rs"
