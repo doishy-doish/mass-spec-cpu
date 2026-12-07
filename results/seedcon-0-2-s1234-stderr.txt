@@ -1,2 +1,1 @@
-/home/runner/work/_temp/e6737972-a18a-4481-8d68-220de5076c8d.sh: line 5: ./rust-seedcon/target/release/seedcon: No such file or directory
-exit=127
+exit=0
