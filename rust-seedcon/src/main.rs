@@ -137,6 +137,7 @@ fn clean(mz: &[f64], it: &[f64], prec: f64) -> (Vec<f64>, Vec<f64>) {
     (g.iter().map(|p| p.0).collect(), g.iter().map(|p| p.1).collect())
 }
 
+#[derive(Clone)]
 struct Graph {
     el: Vec<usize>,
     adj: Vec<Vec<(usize, u8)>>,
