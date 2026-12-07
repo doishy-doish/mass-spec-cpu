@@ -653,10 +653,202 @@ fn score_graph(g: &Graph, pmz: &[f64], pit: &[f64], shmz: &[f64], rng: &mut Rng)
     (explained(&ions, pmz, pit, 0.05), explained(&ions, shmz, pit, 0.05))
 }
 
+/// Fingerprint: sorted 1-break protonated component masses rounded to 0.01.
+fn fingerprint(g: &Graph) -> Vec<i64> {
+    let mut v: Vec<i64> = comp_masses(g).iter().map(|m| (m * 100.0).round() as i64).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+fn jaccard(a: &[i64], b: &[i64]) -> f64 {
+    let (mut i, mut j, mut inter) = (0usize, 0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            inter += 1;
+            i += 1;
+            j += 1;
+        } else if a[i] < b[j] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let u = a.len() + b.len() - inter;
+    if u == 0 {
+        1.0
+    } else {
+        inter as f64 / u as f64
+    }
+}
+
+/// Rewire mutation: remove one random edge, reconnect across the split.
+fn mutate_graph(g: &Graph, rng: &mut Rng) -> Graph {
+    let n = g.el.len();
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    for a in 0..n {
+        for &(b, _) in &g.adj[a] {
+            if a < b {
+                edges.push((a, b));
+            }
+        }
+    }
+    if edges.is_empty() {
+        return Graph { el: g.el.clone(), adj: g.adj.clone(), h: g.h.clone() };
+    }
+    let (ea, eb) = edges[rng.below(edges.len())];
+    let mut adj: Vec<Vec<(usize, u8)>> = g.adj.clone();
+    adj[ea].retain(|&(x, _)| x != eb);
+    adj[eb].retain(|&(x, _)| x != ea);
+    // components from ea side
+    let mut seen = vec![false; n];
+    let mut st = vec![ea];
+    seen[ea] = true;
+    while let Some(u) = st.pop() {
+        for &(v, _) in &adj[u] {
+            if !seen[v] {
+                seen[v] = true;
+                st.push(v);
+            }
+        }
+    }
+    if seen[eb] {
+        // still connected (multi-edge) — just drop the removed bond
+        let mut deg = vec![0u32; n];
+        for a in 0..n {
+            deg[a] = adj[a].len() as u32;
+        }
+        let h: Vec<u32> = (0..n).map(|a| VAL[g.el[a]].saturating_sub(deg[a])).collect();
+        return Graph { el: g.el.clone(), adj, h };
+    }
+    for _ in 0..20 {
+        let a = rng.below(n);
+        let b = rng.below(n);
+        if seen[a] == seen[b] {
+            continue;
+        }
+        let da = adj[a].len() as u32;
+        let db = adj[b].len() as u32;
+        if da < VAL[g.el[a]] && db < VAL[g.el[b]] {
+            adj[a].push((b, 1));
+            adj[b].push((a, 1));
+            break;
+        }
+    }
+    let mut deg = vec![0u32; n];
+    for a in 0..n {
+        deg[a] = adj[a].len() as u32;
+    }
+    let h: Vec<u32> = (0..n).map(|a| VAL[g.el[a]].saturating_sub(deg[a])).collect();
+    Graph { el: g.el.clone(), adj, h }
+}
+
+/// QD-evo trial for one mol. init_merge=true: merge init + merge immigration.
+/// Returns (finalBest, finalMean, uniq, gen90).
+fn qd_run(
+    counts: &[(usize, u32)],
+    peak_keys: &[Vec<u64>],
+    need: usize,
+    pmz: &[f64],
+    pit: &[f64],
+    init_merge: bool,
+    rng: &mut Rng,
+) -> (f64, f64, f64, usize) {
+    const POP: usize = 48;
+    const GEN: usize = 20;
+    const ELITE: usize = 8;
+    let fresh = |rng: &mut Rng| -> Graph {
+        if init_merge {
+            merge_graph(counts, peak_keys, rng)
+        } else {
+            sample_seed(counts, peak_keys, need, rng)
+        }
+    };
+    let mut pop: Vec<Graph> = (0..POP).map(|_| fresh(rng)).collect();
+    let mut archive: Vec<Vec<i64>> = Vec::new();
+    let fit = |g: &Graph, rng: &mut Rng| -> f64 {
+        let ions = frag_ions(g, 2, true, rng);
+        explained(&ions, pmz, pit, 0.05)
+    };
+    let mut gen90 = GEN;
+    let mut best_ever = 0.0f64;
+    let mut final_mean = 0.0;
+    for _gen in 0..GEN {
+        let mut scored: Vec<(f64, usize)> = Vec::new();
+        let mut fs: Vec<f64> = Vec::new();
+        for (i, g) in pop.iter().enumerate() {
+            let f = fit(g, rng);
+            fs.push(f);
+            scored.push((f, i));
+            if f > best_ever {
+                best_ever = f;
+            }
+        }
+        let mean = fs.iter().sum::<f64>() / (fs.len() as f64);
+        final_mean = mean;
+        if gen90 == GEN && best_ever > 0.0 && mean >= 0.9 * best_ever {
+            gen90 = _gen;
+        }
+        // novelty vs archive+pop fingerprints
+        let fps: Vec<Vec<i64>> = pop.iter().map(fingerprint).collect();
+        let mut pool: Vec<Vec<i64>> = archive.clone();
+        pool.extend(fps.clone());
+        let mut nov = vec![0.0f64; POP];
+        for i in 0..POP {
+            let mut ds: Vec<f64> = pool.iter().map(|q| 1.0 - jaccard(&fps[i], q)).collect();
+            ds.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let k = ds.len().min(8);
+            nov[i] = ds.iter().take(k).sum::<f64>() / (k.max(1) as f64);
+        }
+        // next gen: elite by fitness, tournament on fitness+0.1*novelty, 50% fresh
+        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        let mut next: Vec<Graph> = Vec::new();
+        for k in 0..ELITE {
+            let gi = scored[k].1;
+            next.push(Graph { el: pop[gi].el.clone(), adj: pop[gi].adj.clone(), h: pop[gi].h.clone() });
+        }
+        while next.len() < POP / 2 + ELITE / 2 {
+            let mut bi = rng.below(POP);
+            for _ in 0..2 {
+                let ci = rng.below(POP);
+                let sb = scored.iter().find(|s| s.1 == bi).unwrap().0 + 0.1 * nov[bi];
+                let sc = scored.iter().find(|s| s.1 == ci).unwrap().0 + 0.1 * nov[ci];
+                if sc > sb {
+                    bi = ci;
+                }
+            }
+            let child = mutate_graph(&pop[bi], rng);
+            next.push(child);
+        }
+        while next.len() < POP {
+            next.push(fresh(rng));
+        }
+        pop = next;
+        for f in fps {
+            archive.push(f);
+        }
+        if archive.len() > 2000 {
+            let drop = archive.len() - 2000;
+            archive.drain(0..drop);
+        }
+    }
+    // uniqueness: 1 - mean pairwise jaccard of final pop
+    let fps: Vec<Vec<i64>> = pop.iter().map(fingerprint).collect();
+    let (mut acc, mut cnt) = (0.0, 0usize);
+    for i in 0..POP {
+        for j in (i + 1)..POP {
+            acc += jaccard(&fps[i], &fps[j]);
+            cnt += 1;
+        }
+    }
+    let uniq = if cnt > 0 { 1.0 - acc / (cnt as f64) } else { 1.0 };
+    (best_ever, final_mean, uniq, gen90)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 7 || (args[1] != "calib" && args[1] != "merge") {
-        eprintln!("usage: seedcon <calib|merge> <fixture> <sliceA> <sliceB> <seed> <ng>");
+    if args.len() < 7 || (args[1] != "calib" && args[1] != "merge" && args[1] != "qd") {
+        eprintln!("usage: seedcon <calib|merge|qd> <fixture> <sliceA> <sliceB> <seed> <ng>");
         std::process::exit(2);
     }
     let task = args[1].clone();
@@ -670,6 +862,8 @@ fn main() {
     let rows = &all[sa.min(all.len())..sb.min(all.len())];
     if task == "calib" {
         println!("mol\tformula\tnPk\ttot\tmin\tmed\tseed_sep\trand_sep\tlift\tseed_top\trand_top");
+    } else if task == "qd" {
+        println!("mol\tformula\tnPk\tmBest\tmMean\tmUniq\tmGen90\trBest\trMean\trUniq\trGen90");
     } else {
         println!("mol\tformula\tnPk\tmerge_sep\tmerge_top\tmerge_ms\tseed_sep\tseed_top\tseed_ms");
     }
@@ -677,6 +871,7 @@ fn main() {
     let (mut mseed, mut mrand, mut mmerge) = (0.0, 0.0, 0.0);
     let (mut tmerge, mut tseed) = (0u128, 0u128);
     let (mut pos, mut neg) = (0, 0);
+    let (mut qm, mut qr, mut qum, mut qur, mut qgm, mut qgr) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for r in rows {
         let counts = parse_f(&r.formula);
         let hm = h_max(&r.formula);
@@ -698,6 +893,21 @@ fn main() {
         let peak_keys: Vec<Vec<u64>> =
             top.iter().map(|p| subformula_keys(&counts, hm, *p, 0.05)).collect();
         let need = peak_keys.len().min(2);
+        if task == "qd" {
+            let (mb, mm, mu, mg) = qd_run(&counts, &peak_keys, need, &pmz, &pit, true, &mut rng);
+            let (rb, rm, ru, rg) = qd_run(&counts, &peak_keys, need, &pmz, &pit, false, &mut rng);
+            qm += mm;
+            qr += rm;
+            qum += mu;
+            qur += ru;
+            qgm += mg as f64;
+            qgr += rg as f64;
+            println!(
+                "{}\t{}\t{}\t{:.4}\t{:.4}\t{:.3}\t{}\t{:.4}\t{:.4}\t{:.3}\t{}",
+                r.mol, r.formula, pmz.len(), mb, mm, mu, mg, rb, rm, ru, rg
+            );
+            continue;
+        }
         if task == "merge" {
             let t0 = std::time::Instant::now();
             let (mut sms, mut cms, mut bms) = (0.0, 0.0, 0.0);
@@ -771,7 +981,18 @@ fn main() {
         );
     }
     let n = rows.len() as f64;
-    if task == "merge" {
+    if task == "qd" {
+        println!(
+            "SUMMARY n={} meanMergeMean={:.4} meanRandMean={:.4} meanMergeUniq={:.3} meanRandUniq={:.3} meanMergeGen90={:.1} meanRandGen90={:.1}",
+            rows.len(),
+            qm / n,
+            qr / n,
+            qum / n,
+            qur / n,
+            qgm / n,
+            qgr / n
+        );
+    } else if task == "merge" {
         println!(
             "SUMMARY n={} meanMerge={:.4} meanSeed={:.4} mergeMs={} seedMs={}",
             rows.len(),
