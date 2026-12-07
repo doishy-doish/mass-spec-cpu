@@ -744,7 +744,7 @@ fn mutate_graph(g: &Graph, rng: &mut Rng) -> Graph {
 }
 
 /// QD-evo trial for one mol. init_merge=true: merge init + merge immigration.
-/// Returns (finalBest, finalMean, uniq, gen90).
+/// Returns (finalBest, finalMean, uniq, gen90toFinal, initMean).
 fn qd_run(
     counts: &[(usize, u32)],
     peak_keys: &[Vec<u64>],
@@ -753,7 +753,7 @@ fn qd_run(
     pit: &[f64],
     init_merge: bool,
     rng: &mut Rng,
-) -> (f64, f64, f64, usize) {
+) -> (f64, f64, f64, usize, f64) {
     const POP: usize = 48;
     const GEN: usize = 20;
     const ELITE: usize = 8;
@@ -770,9 +770,10 @@ fn qd_run(
         let ions = frag_ions(g, 2, true, rng);
         explained(&ions, pmz, pit, 0.05)
     };
-    let mut gen90 = GEN;
     let mut best_ever = 0.0f64;
     let mut final_mean = 0.0;
+    let mut means: Vec<f64> = Vec::new();
+    let mut init_mean = 0.0;
     for _gen in 0..GEN {
         let mut scored: Vec<(f64, usize)> = Vec::new();
         let mut fs: Vec<f64> = Vec::new();
@@ -786,9 +787,10 @@ fn qd_run(
         }
         let mean = fs.iter().sum::<f64>() / (fs.len() as f64);
         final_mean = mean;
-        if gen90 == GEN && best_ever > 0.0 && mean >= 0.9 * best_ever {
-            gen90 = _gen;
+        if _gen == 0 {
+            init_mean = mean;
         }
+        means.push(mean);
         // novelty vs archive+pop fingerprints
         let fps: Vec<Vec<i64>> = pop.iter().map(fingerprint).collect();
         let mut pool: Vec<Vec<i64>> = archive.clone();
@@ -832,6 +834,15 @@ fn qd_run(
             archive.drain(0..drop);
         }
     }
+    // gen90 vs FINAL best (post-hoc, non-ratcheting): first gen reaching 90%.
+    let thr = 0.9 * best_ever;
+    let mut gen90 = GEN;
+    for (gi, m) in means.iter().enumerate() {
+        if best_ever > 0.0 && *m >= thr {
+            gen90 = gi;
+            break;
+        }
+    }
     // uniqueness: 1 - mean pairwise jaccard of final pop
     let fps: Vec<Vec<i64>> = pop.iter().map(fingerprint).collect();
     let (mut acc, mut cnt) = (0.0, 0usize);
@@ -842,7 +853,7 @@ fn qd_run(
         }
     }
     let uniq = if cnt > 0 { 1.0 - acc / (cnt as f64) } else { 1.0 };
-    (best_ever, final_mean, uniq, gen90)
+    (best_ever, final_mean, uniq, gen90, init_mean)
 }
 
 fn main() {
@@ -863,7 +874,7 @@ fn main() {
     if task == "calib" {
         println!("mol\tformula\tnPk\ttot\tmin\tmed\tseed_sep\trand_sep\tlift\tseed_top\trand_top");
     } else if task == "qd" {
-        println!("mol\tformula\tnPk\tmBest\tmMean\tmUniq\tmGen90\trBest\trMean\trUniq\trGen90");
+        println!("mol\tformula\tnPk\tmBest\tmMean\tmUniq\tmGen90\tmInit\trBest\trMean\trUniq\trGen90\trInit");
     } else {
         println!("mol\tformula\tnPk\tmerge_sep\tmerge_top\tmerge_ms\tseed_sep\tseed_top\tseed_ms");
     }
@@ -894,8 +905,8 @@ fn main() {
             top.iter().map(|p| subformula_keys(&counts, hm, *p, 0.05)).collect();
         let need = peak_keys.len().min(2);
         if task == "qd" {
-            let (mb, mm, mu, mg) = qd_run(&counts, &peak_keys, need, &pmz, &pit, true, &mut rng);
-            let (rb, rm, ru, rg) = qd_run(&counts, &peak_keys, need, &pmz, &pit, false, &mut rng);
+            let (mb, mm, mu, mg, mi) = qd_run(&counts, &peak_keys, need, &pmz, &pit, true, &mut rng);
+            let (rb, rm, ru, rg, ri) = qd_run(&counts, &peak_keys, need, &pmz, &pit, false, &mut rng);
             qm += mm;
             qr += rm;
             qum += mu;
@@ -903,8 +914,8 @@ fn main() {
             qgm += mg as f64;
             qgr += rg as f64;
             println!(
-                "{}\t{}\t{}\t{:.4}\t{:.4}\t{:.3}\t{}\t{:.4}\t{:.4}\t{:.3}\t{}",
-                r.mol, r.formula, pmz.len(), mb, mm, mu, mg, rb, rm, ru, rg
+                "{}\t{}\t{}\t{:.4}\t{:.4}\t{:.3}\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.3}\t{}\t{:.4}",
+                r.mol, r.formula, pmz.len(), mb, mm, mu, mg, mi, rb, rm, ru, rg, ri
             );
             continue;
         }
