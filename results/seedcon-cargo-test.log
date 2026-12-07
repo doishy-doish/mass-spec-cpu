@@ -8,13 +8,14 @@ warning: function `comp_masses` is never used
     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
 warning: `seedcon` (bin "seedcon" test) generated 1 warning
-    Finished `release` profile [optimized] target(s) in 17.12s
+    Finished `release` profile [optimized] target(s) in 1.45s
      Running unittests src/main.rs (target/release/build/seedcon/be635a612e37faaf/out/seedcon-be635a612e37faaf)
 
-running 3 tests
+running 4 tests
 test tests::hmax_parse ... ok
 test tests::parity_dbe ... ok
+test tests::top5_by_intensity ... ok
 test tests::parity_subformula_counts ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
