@@ -13,11 +13,5 @@ warning: function `dbe` is never used
 109 | fn dbe(counts: &[(usize, u32)], h: u32) -> f64 {
     |    ^^^
 
-warning: function `comp_masses` is never used
-   --> src/main.rs:251:4
-    |
-251 | fn comp_masses(g: &Graph) -> Vec<f64> {
-    |    ^^^^^^^^^^^
-
-warning: `seedcon` (bin "seedcon") generated 3 warnings
-    Finished `release` profile [optimized] target(s) in 1.07s
+warning: `seedcon` (bin "seedcon") generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 1.15s
