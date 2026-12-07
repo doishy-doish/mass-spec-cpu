@@ -27,17 +27,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: build + self-test
+      - name: parity tests (fail loud)
         run: |
           set -e
           cd rust-seedcon
-          cargo test --release 2>&1 | tail -15
+          cargo test --release 2>&1 | tail -8
+      - name: build
+        run: |
+          set -e
+          cd rust-seedcon
+          cargo build --release 2>&1 | tail -3
       - name: run
         run: |
           set -e
           OUT="results/seedcon-${{ inputs.task }}-${{ inputs.sliceA }}-${{ inputs.sliceB }}-s${{ inputs.seed }}-ng${{ inputs.ng }}.txt"
           mkdir -p results
           ./rust-seedcon/target/release/seedcon ${{ inputs.task }} data/seedcon-fixture40.txt ${{ inputs.sliceA }} ${{ inputs.sliceB }} ${{ inputs.seed }} ${{ inputs.ng }} | tee "$OUT"
+          test -s "$OUT" || { echo "EMPTY OUTPUT"; exit 1; }
           echo "OUT=$OUT" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
