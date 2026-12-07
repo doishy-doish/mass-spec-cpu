@@ -6,7 +6,7 @@ on:
         description: "subcommand"
         default: "calib"
         type: choice
-        options: [calib]
+        options: [calib, merge]
       sliceA:
         description: "fixture slice start"
         default: "0"
