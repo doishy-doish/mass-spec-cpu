@@ -1,5 +1,5 @@
    Compiling seedcon v0.1.0 (/home/runner/work/mass-spec-cpu/mass-spec-cpu/rust-seedcon)
-    Finished `release` profile [optimized] target(s) in 1.99s
+    Finished `release` profile [optimized] target(s) in 1.70s
      Running unittests src/main.rs (target/release/build/seedcon/be635a612e37faaf/out/seedcon-be635a612e37faaf)
 
 running 4 tests

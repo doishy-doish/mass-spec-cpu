@@ -14,4 +14,4 @@ warning: function `dbe` is never used
     |    ^^^
 
 warning: `seedcon` (bin "seedcon") generated 2 warnings
-    Finished `release` profile [optimized] target(s) in 1.15s
+    Finished `release` profile [optimized] target(s) in 1.61s
