@@ -27,16 +27,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: parity tests (fail loud)
+      - name: test+build (full logs kept)
         run: |
-          set -e
+          set +e
+          mkdir -p results
           cd rust-seedcon
-          cargo test --release 2>&1 | tail -8
-      - name: build
-        run: |
-          set -e
-          cd rust-seedcon
-          cargo build --release 2>&1 | tail -3
+          cargo test --release > ../results/seedcon-cargo-test.log 2>&1; T=$?
+          tail -6 ../results/seedcon-cargo-test.log
+          cargo build --release > ../results/seedcon-cargo-build.log 2>&1; B=$?
+          tail -6 ../results/seedcon-cargo-build.log
+          echo "test=$T build=$B"
+          exit $((T + B))
       - name: run
         run: |
           set +e
