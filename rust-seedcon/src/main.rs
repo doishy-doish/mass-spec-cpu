@@ -520,7 +520,7 @@ fn main() {
                     break;
                 }
                 if c > 0 && gsel.is_none() {
-                    gsel = Some(cand);
+                    gsel = Some(cand.clone());
                 }
                 if att == 199 {
                     gsel = Some(cand);
