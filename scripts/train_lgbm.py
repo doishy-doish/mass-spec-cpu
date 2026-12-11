@@ -119,7 +119,7 @@ def main() -> int:
     Y = np.array([r[2] for r in rows], dtype=np.int32)
     G = np.array([r[0] for r in rows])
     oof = np.zeros(len(rows))
-    gkf = GroupKFold(n_splits=5)
+    gkf = GroupKFold(n_splits=4)
     for tr, va in gkf.split(X, Y, G):
         gtr = [int((G[tr] == g).sum()) for g in np.unique(G[tr])]
         gva = [int((G[va] == g).sum()) for g in np.unique(G[va])]
@@ -129,6 +129,7 @@ def main() -> int:
                        "learning_rate": 0.05, "num_leaves": 31, "seed": a.seed,
                        "min_data_in_leaf": 50, "feature_fraction": 0.8,
                        "bagging_fraction": 0.8, "bagging_freq": 1,
+                       "monotone_constraints": [1] * len(feats),
                        "verbose": -1},
                       dtr, num_boost_round=a.rounds, valid_sets=[dva])
         oof[va] = b.predict(X[va])
@@ -164,7 +165,8 @@ def main() -> int:
         final = lgb.train({"objective": "lambdarank", "learning_rate": 0.05,
                            "num_leaves": 31, "seed": a.seed, "verbose": -1,
                            "min_data_in_leaf": 50, "feature_fraction": 0.8,
-                           "bagging_fraction": 0.8, "bagging_freq": 1},
+                           "bagging_fraction": 0.8, "bagging_freq": 1,
+                           "monotone_constraints": [1] * len(feats)},
                           dall, num_boost_round=a.rounds)
         final.save_model(a.model)
         if a.features:
