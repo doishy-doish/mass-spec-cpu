@@ -247,7 +247,6 @@ struct CSpectra {
     inst_fam: u8,
 }
 
-fn prepare(mzs: &[f64], ints: &[f64], prec: f64, qpeak: f64, qloss: f64, ce: Option<f64>, adduct: Option<&str>, inst: Option<&str>) -> CSpectra {
 /// M2559 query-scalar channels (qbpeak/qion/qinstfam/qinstknown/qadslot).
 /// Single definition used by both scoring sites; the JS parity-here prototype
 /// (9/9 + order) is the cross-language twin. All values have unknown sentinels
@@ -266,6 +265,8 @@ fn qscalar_vals(q: &RawSpec) -> (f64, f64, f64, f64, f64) {
     let (ff, fk) = inst_feat(inst_fam_id(q.inst.as_deref().unwrap_or("")));
     (bpeak, ion, ff as f64, fk as f64, slot)
 }
+
+fn prepare(mzs: &[f64], ints: &[f64], prec: f64, qpeak: f64, qloss: f64, ce: Option<f64>, adduct: Option<&str>, inst: Option<&str>) -> CSpectra {
     let (mz, w) = clean(mzs, ints, prec);
     let norm = w.iter().map(|x| x * x).sum();
     // Stein-Scott-lite mass weights (mass-linear, mz/1000 scale): same peaks, high-mass
