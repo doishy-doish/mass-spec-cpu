@@ -673,6 +673,11 @@ struct EngineParams {
     /// channel stays quarantined at 0.0 (safe default until weights land).
     #[serde(default)]
     lgbm_model: Option<String>,
+    /// Trainer-emitted feature order for the ranker (data/lgbm_features.json,
+    /// written by scripts/train_lgbm.py on acceptance). Preferred over the
+    /// replica rule when present and width-consistent.
+    #[serde(default)]
+    lgbm_features: Option<String>,
 }
 
 impl EngineParams {
@@ -707,6 +712,7 @@ impl EngineParams {
             held: Vec::new(),
             fp_weights: None,
             lgbm_model: None,
+            lgbm_features: None,
         }
     }
 }
@@ -724,7 +730,7 @@ use crate::fp_feats::{
     FEAT_CE_SPREAD, FEAT_COLLIDE, FEAT_DEFECT, FEAT_INST_FAM, FEAT_INST_KNOWN,
     FEAT_PREC, FP_INDIM, FP_NBIN,
 };
-use crate::lgbm::{lgbm_feature_order, lgbm_score, load_lgbm_model, LgbmModel};
+use crate::lgbm::{lgbm_feature_order, lgbm_score, load_lgbm_model, load_lgbm_order, LgbmModel};
 struct FpModel {
     hid: usize,
     mask: u32,
@@ -2881,6 +2887,12 @@ fn sengine(params: EngineParams) {
         );
         m
     });
+    // Phase 2b: trainer-emitted feature order. Parsed + width-checked here;
+    // per-query cols-membership is checked at the scoring sites.
+    let lgbm_file_order: Option<Vec<String>> = params
+        .lgbm_features
+        .as_ref()
+        .and_then(|p| load_lgbm_order(p, lgbm_model.as_ref().map(|m| m.n_features).unwrap_or(0)));
     for line in lines {
         let line = line.expect("sengine: read");
         if line.trim().is_empty() {
@@ -3324,7 +3336,12 @@ fn sengine(params: EngineParams) {
                 // emitted column set matches the training width.
                 let vlgbmr = {
                     let order = if lgbm_model.is_some() && fp_live {
-                        lgbm_feature_order(&cols).filter(|o| {
+                        lgbm_file_order
+                            .as_ref()
+                            .filter(|o| o.iter().all(|c| cols.contains_key(c)))
+                            .cloned()
+                            .or_else(|| lgbm_feature_order(&cols))
+                            .filter(|o| {
                             o.len() <= 64
                                 && lgbm_model
                                     .as_ref()
@@ -3755,7 +3772,12 @@ fn sengine(params: EngineParams) {
         // emitted column set matches the training width.
         let vlgbmr = {
             let order = if lgbm_model.is_some() && fp_live {
-                lgbm_feature_order(&cols).filter(|o| {
+                lgbm_file_order
+                    .as_ref()
+                    .filter(|o| o.iter().all(|c| cols.contains_key(c)))
+                    .cloned()
+                    .or_else(|| lgbm_feature_order(&cols))
+                    .filter(|o| {
                     o.len() <= 64
                         && lgbm_model
                             .as_ref()
