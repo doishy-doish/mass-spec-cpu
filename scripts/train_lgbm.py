@@ -43,8 +43,8 @@ def main() -> int:
     a = ap.parse_args()
 
     files = sorted(_glob.glob(a.glob))
-    queries = []
-    for fp in files:
+    queries = []  # (file_idx, rec): qi collides across files, gid must include fi
+    for fi, fp in enumerate(files):
         try:
             doc = json.load(open(fp))
         except Exception as e:
@@ -55,13 +55,14 @@ def main() -> int:
             continue
         for rec in (doc.get("pairs") or []):
             if rec and rec.get("s"):
-                queries.append(rec)
+                queries.append((fi, rec))
     print("pairs files=%d queries=%d" % (len(files), len(queries)), flush=True)
 
     feats = None
     rows = []  # (qi, feat_vec, y)
     dropped_allneg = 0
-    for rec in queries:
+    for fi, rec in queries:
+        gid = fi * 1000000 + int(rec["qi"])
         ch = [c for c in rec["s"] if c not in EXCLUDE]
         if feats is None:
             feats = [c for c in CORE if c in ch] + [c for c in sorted(ch) if c not in CORE]
@@ -75,7 +76,7 @@ def main() -> int:
             dropped_allneg += 1
             continue
         for j in range(n):
-            rows.append((int(rec["qi"]), [float(rec["s"][c][j]) for c in feats], y[j]))
+            rows.append((gid, [float(rec["s"][c][j]) for c in feats], y[j]))
     print("feats=%s rows=%d dropped_allneg=%d" % (feats, len(rows), dropped_allneg), flush=True)
 
     metrics = {"files": len(files), "queries": len(queries), "feats": feats or [],
