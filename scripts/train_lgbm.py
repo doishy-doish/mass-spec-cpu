@@ -21,7 +21,7 @@ import sys
 # Fusion/ranked lists are outcomes, not features. Hand-set stumps excluded so
 # the ranker learns from channels, not from our own heuristics (no circularity).
 EXCLUDE = {"z", "rrf", "cascade", "router", "zw", "rrfw", "rrfb", "binw",
-           "lgbma", "lgbmb", "lgbmc", "nrrf"}
+           "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf"}
 CORE = ["lib", "stein", "mass", "cleav", "fp", "entw", "gate"]
 DERIVED = ["covmax", "covmargin", "libxcov", "cleavxnocov"]
 
