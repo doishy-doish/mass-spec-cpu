@@ -5,3 +5,4 @@
 -r requirements.txt
 lightgbm>=4.0  # TRAIN_PLAN Phase 2: CPU fitted ranker (train jobs only)
 pyarrow>=15  # builder (build_slim) + tests synth tables + boardkeymap; CI-only, never in the run image
+scikit-learn>=1.3  # train_lgbm GroupKFold (was missing: run 48804043823 starved)
