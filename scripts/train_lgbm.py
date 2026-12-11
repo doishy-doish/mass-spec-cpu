@@ -79,8 +79,12 @@ def main() -> int:
             rows.append((gid, [float(rec["s"][c][j]) for c in feats], y[j]))
     print("feats=%s rows=%d dropped_allneg=%d" % (feats, len(rows), dropped_allneg), flush=True)
 
+    dbg_qi = sorted(set(int(rec["qi"]) for _, rec in queries))
+    dbg_gid = sorted(set(fi * 1000000 + int(rec["qi"]) for fi, rec in queries))
     metrics = {"files": len(files), "queries": len(queries), "feats": feats or [],
-               "rows": len(rows), "dropped_allneg": dropped_allneg, "accept": False}
+               "rows": len(rows), "dropped_allneg": dropped_allneg, "accept": False,
+               "dbg_distinct_qi": len(dbg_qi), "dbg_distinct_gid": len(dbg_gid),
+               "dbg_qi10": dbg_qi[:10], "dbg_gid10": dbg_gid[:10]}
     if not feats or len(rows) < 500:
         metrics["reason"] = "starved (need >=500 labeled rows; use -t2 -dump fleets)"
         json.dump(metrics, open(a.out, "w"), indent=1)
