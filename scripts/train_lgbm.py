@@ -39,7 +39,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--rounds", type=int, default=300)
+    ap.add_argument("--rounds", type=int, default=500)
     a = ap.parse_args()
 
     files = sorted(_glob.glob(a.glob))
@@ -108,6 +108,8 @@ def main() -> int:
         dva = lgb.Dataset(X[va], label=Y[va], group=gva, reference=dtr)
         b = lgb.train({"objective": "lambdarank", "metric": "ndcg", "ndcg_eval_at": [25],
                        "learning_rate": 0.05, "num_leaves": 31, "seed": a.seed,
+                       "min_data_in_leaf": 50, "feature_fraction": 0.8,
+                       "bagging_fraction": 0.8, "bagging_freq": 1,
                        "verbose": -1},
                       dtr, num_boost_round=a.rounds, valid_sets=[dva])
         oof[va] = b.predict(X[va])
@@ -141,7 +143,9 @@ def main() -> int:
         groups = [int((G == g).sum()) for g in np.unique(G)]
         dall = lgb.Dataset(X, label=Y, group=groups)
         final = lgb.train({"objective": "lambdarank", "learning_rate": 0.05,
-                           "num_leaves": 31, "seed": a.seed, "verbose": -1},
+                           "num_leaves": 31, "seed": a.seed, "verbose": -1,
+                           "min_data_in_leaf": 50, "feature_fraction": 0.8,
+                           "bagging_fraction": 0.8, "bagging_freq": 1},
                           dall, num_boost_round=a.rounds)
         final.save_model(a.model)
         print("model saved " + a.model, flush=True)
