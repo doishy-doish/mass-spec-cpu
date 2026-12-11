@@ -1,0 +1,3 @@
+RED
+class3 integrity: mrr=0.8303072498611518 > 0 with truth_in_union=0 — engine ranked keys it never received
+class3 mrr_lib 1.0 >= 0.2 — blindness violated (leak?)
