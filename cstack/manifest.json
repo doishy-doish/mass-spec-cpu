@@ -1,0 +1,204 @@
+{
+  "tag": "M2551p-CSTACK-L14GREEN-COMPLETE",
+  "date_utc": "2026-12-11",
+  "blob": {
+    "bytes": 831880,
+    "sha256": "472efddf431d8983fc377c4ddc9397f3d8369648b96c34eca9dbbf04d5faec95",
+    "permanent_url": "https://user.uploads.dev/file/6a43d15ad28e8a9cefb3e5e93344dc61.bin"
+  },
+  "wandbox": {
+    "preset": "gcc-head-c -Wall -Wextra, sequential main, newline-separated raw flags (-std=c11 -Wall -Wextra -DSTACK_TEST)",
+    "final": "850 checks, 0 failures (analy22 nh53 nstub60 quality163 tower195 plugs249 metric370 val435 slm488 prd576 eng607 z14-80 z14e22 b15-30 g16-46 g16b37 p15-28)",
+    "receipts": "scratch/cstack/wandbox-l1.json,l2,l4,l5,l6,l7,l8,l9,l10,l11,l12,l13,l14 (chain, all status 0)"
+  },
+  "sections": {
+    "§0-§12": "analy+nh+nstub+quality+tower+plugs+metric+val+slm+prd+eng (real-Python oracles via Pyodide)",
+    "§13": "numpy leftovers folded into nh (mean/median/NaN pin, numpy 1.26.4)",
+    "§14a": "zstd single-shot decompress (16 real-zstandard frames + 2 checksum frames)",
+    "§14b": "zstd raw-block encoder, single-segment (9/9 byte-exact by real zstandard 0.22.0 in Pyodide)",
+    "§15b": "build_arrays pure builder (real build_arrays oracle via FakeTable shim)",
+    "§16a": "GroupKFold exact sklearn-1.4.2 port (introsort replicated) + mrr_at_k",
+    "§16b": "mini LambdaRank GBDT train+predict, stumps (analytic oracles; NOT lightgbm-compat)",
+    "§15a": "parquet-minimal reader: thrift-compact footer + V1 pages + RLE/bit-packed levels + PLAIN, UNCOMPRESSED only"
+  },
+  "refs_not_shipped": [
+    "zstd-*-ref.* (facebook/zstd dev, debug scaffolding)",
+    "rfc8878.txt (spec, fetchable)",
+    "parquet.thrift (ASF, fetchable)",
+    "sklearn-split-1.4.2.py (BSD-3, fetchable)",
+    "numpy-quicksort-1.26.4.cpp (BSD-3, fetchable)",
+    "numpy-src/ (reference)",
+    "dbg14*.c, sparse-want.hex (throwaway debug)"
+  ],
+  "boundary": "rdkit = BOUNDARY (boardkeymap JSON ships; never run-path). train-only = lightgbm+sklearn (GitHub runner). builders = pyarrow+zstandard+numpy (host-side).",
+  "followups_GATE1": [
+    "pyarrow reads p15-fixture.parquet cross-check",
+    "x86 AVX-512 fold re-verify (oracle-g16 cfgs)",
+    "§15c snappy page codec (real train.parquet)",
+    "lgbm-model.txt-compat predict",
+    "multi-page chunks + V2 pages"
+  ],
+  "repro_files": {
+    "sec14_block.c": {
+      "bytes": 44588,
+      "sha256": "956affd6f9d79a32edb761210d329d4399922d6912816c7fa3f817f0db7564d9"
+    },
+    "sec14b_block.c": {
+      "bytes": 3124,
+      "sha256": "0312847c4a0c3672fc71449cc9c91b733169d78a62d5b77ca6c0710b470fbe40"
+    },
+    "sec15a_block.c": {
+      "bytes": 31098,
+      "sha256": "63bdf00c36f262a22f15773f56fb7d168c1c39346dc16dcb89c26e610ab4e85a"
+    },
+    "sec15b_block.c": {
+      "bytes": 5684,
+      "sha256": "3ef575b58d5930399e36c3224c3f74072e070d5728013567e45943bc5b1f635e"
+    },
+    "sec16a_block.c": {
+      "bytes": 5394,
+      "sha256": "b6fa9217e0955fe03f4fcb43de9e1d39513b7bfb79f35e68308e374fc0b03b0c"
+    },
+    "sec16b_block.c": {
+      "bytes": 5107,
+      "sha256": "eb616304c16f517514d1c10969de0b328457f7ea4bbf6cc3ce73030aa87150f7"
+    },
+    "splice14.js": {
+      "bytes": 4858,
+      "sha256": "451cff68dd756261ffd751e72b97e90010241911c07e74a11954dc80ae6d11f2"
+    },
+    "splice14b.js": {
+      "bytes": 5977,
+      "sha256": "73de10bce9b1f7d9ccb0e7b849620cf4669295928af37e5a387f032b798a693e"
+    },
+    "splice15a.js": {
+      "bytes": 5598,
+      "sha256": "fdebb22eb9a233a388abb3cbd4f968008f911e730058a802b424a90bafccf960"
+    },
+    "splice15b.js": {
+      "bytes": 7104,
+      "sha256": "00b90d2ff232918ae6624d7b481bc2e43e7a14f6b7bf48e547a779c1178e07e3"
+    },
+    "splice16a.js": {
+      "bytes": 4533,
+      "sha256": "9b5aaa68dbbfbb9d22771af3605cc0b6cbb02b4dcbce7c614c1bf184be88e171"
+    },
+    "splice16b.js": {
+      "bytes": 5237,
+      "sha256": "5f8670d7f6bef97069933de394749d13a1fffa2e0aee5e222aa8087a4a34828e"
+    },
+    "zstd-proto.js": {
+      "bytes": 22708,
+      "sha256": "d06b77caca31af3a74d04d5c06550e7d1ea5fef382ac37273985baa33148c42c"
+    },
+    "zstd-enc-proto.js": {
+      "bytes": 954,
+      "sha256": "1ba69cb2707d65a415449682fe68815edc8dd8f1979870d6075cb762a81ce4b4"
+    },
+    "b15-proto.js": {
+      "bytes": 1360,
+      "sha256": "d23c7837f15ff9c9fe8d36a292a55c64caf0991a6fc97d7fb59c86ebee6e22e8"
+    },
+    "g16-proto.js": {
+      "bytes": 1722,
+      "sha256": "a8dfa2f9b5743efea8a2564c42b7b2bde3253acb95215ce35132d5d922bf8386"
+    },
+    "g16b-proto.js": {
+      "bytes": 1885,
+      "sha256": "633a1585abeba92f5f5bd2cdfd677ebbfa9b7e66a731a912defe6c2a8f438881"
+    },
+    "p15-proto.js": {
+      "bytes": 17439,
+      "sha256": "078df672511cf302cf594c52f185213153d9bea6dadbd9c6ac2663df324da9be"
+    },
+    "p15-fixture.parquet": {
+      "bytes": 1113,
+      "sha256": "0017afb0a2ce1d2ef19ed32cabde93a53a849c1b55b2338b94d6ca6e05e2c36c"
+    },
+    "oracle-zstd.json": {
+      "bytes": 466767,
+      "sha256": "7638f31821b242b403f93cbd7770773ce782bccc5443ec4c6b8bd13c19b3acaf"
+    },
+    "checksum-frames.json": {
+      "bytes": 246,
+      "sha256": "5e98e595fc7b904e3523c00b3e4c4ffe538a7054d2d85782775cfa4dbd2d1b91"
+    },
+    "oracle-l1.json": {
+      "bytes": 9219,
+      "sha256": "0e21f171e33aca1bdbb59a20e754c727171512a69f77adfa6b7a3c3b66510e78"
+    },
+    "oracle-l2.json": {
+      "bytes": 1103,
+      "sha256": "a309c19300309d46f25b58a1867a968f789f97ab05498c21687ad4ccca84807f"
+    },
+    "oracle-l3.json": {
+      "bytes": 3312,
+      "sha256": "2ce5b4e586783bcaea75bf92f4282c58b0bb382a27cf8bb2895a00d31dac16ee"
+    },
+    "oracle-l4.json": {
+      "bytes": 747,
+      "sha256": "83b7de5f6385fa6e9ed3b553103f56ad2a47f1ff3321d41e45c99c7543e69617"
+    },
+    "oracle-b15.json": {
+      "bytes": 1618,
+      "sha256": "d6bb6f28799ce31251618f653ae608a74914f55e6dbf8f121de6492076668105"
+    },
+    "oracle-g16.json": {
+      "bytes": 7774,
+      "sha256": "739c520da292bcb3a6855fa4d133db980578f5c675a852774724d72fb6f38b31"
+    },
+    "wandbox-l1.json": {
+      "bytes": 402,
+      "sha256": "0e652a761e953622ec7f55853de97881662b1b677a7bb68c3a40a2113b4d58a1"
+    },
+    "wandbox-l2.json": {
+      "bytes": 440,
+      "sha256": "2d5f79489a6eed340ffa24e94801d357c6f6ea07b216355414102698abc74e4f"
+    },
+    "wandbox-l4.json": {
+      "bytes": 514,
+      "sha256": "25d1fddd4f318882fe6306a6dc8f3e15bb5d3a340fd624c334debc8701df2fd4"
+    },
+    "wandbox-l5.json": {
+      "bytes": 548,
+      "sha256": "c8da1da9f18a655f15d98d2aad756e2c67a3593b68db63d900b3e7035d06c760"
+    },
+    "wandbox-l6.json": {
+      "bytes": 582,
+      "sha256": "7597fe88a05472a9fa513f96ad30f9b080bb0e193604db22b34b757e8b9c0340"
+    },
+    "wandbox-l7.json": {
+      "bytes": 616,
+      "sha256": "d27a2534a97c55e0f332947202a9045030de7092080c85a60f0584a2f809694c"
+    },
+    "wandbox-l8.json": {
+      "bytes": 616,
+      "sha256": "c1f5b520bbec6343e1d4b500bc6cc18a1775df432d9d3c8fca1952c462e73137"
+    },
+    "wandbox-l9.json": {
+      "bytes": 648,
+      "sha256": "964df50f2c55616b02481fa73f0bcbd6a1a798fc25580e5812e7b548ee7aa8ee"
+    },
+    "wandbox-l10.json": {
+      "bytes": 682,
+      "sha256": "0bca896fe46fb15552fd910c41f976f87168fd92cb5987b4d1a4746aecbfcf8e"
+    },
+    "wandbox-l11.json": {
+      "bytes": 714,
+      "sha256": "af339d769adb724e93b69acadfe154c4394f931f319dabe26e01157b2c4a1918"
+    },
+    "wandbox-l12.json": {
+      "bytes": 746,
+      "sha256": "7702f990efd17438b9132fd3968be49e25fe42f82da9b2f062a7a20084c41781"
+    },
+    "wandbox-l13.json": {
+      "bytes": 780,
+      "sha256": "4d5537c5c6b5aa955d13ec3dffe3b2f8c2fddb56a2f214d4a76a22d2592637e3"
+    },
+    "wandbox-l14.json": {
+      "bytes": 812,
+      "sha256": "2ef918e5614e9424fab4ba8238640d8321f44b9da5a84caf9cd8b24f12ddf274"
+    }
+  },
+  "no_regression": "listFiles 'stack.c' returned exactly 1 hit at each push; this sha+byte count is the latest until a strictly-superior entry (more checks, 0 failures, new receipt+URL) replaces it."
+}
