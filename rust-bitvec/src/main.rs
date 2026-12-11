@@ -730,7 +730,7 @@ use crate::fp_feats::{
     FEAT_CE_SPREAD, FEAT_COLLIDE, FEAT_DEFECT, FEAT_INST_FAM, FEAT_INST_KNOWN,
     FEAT_PREC, FP_INDIM, FP_NBIN,
 };
-use crate::lgbm::{lgbm_feature_order, lgbm_score, load_lgbm_model, load_lgbm_order, LgbmModel};
+use crate::lgbm::{coverage_derived, lgbm_feature_order, lgbm_score, load_lgbm_model, load_lgbm_order, LgbmModel};
 struct FpModel {
     hid: usize,
     mask: u32,
@@ -3330,6 +3330,18 @@ fn sengine(params: EngineParams) {
                 cols.insert("lgbma".to_string(), vlgbma);
                 cols.insert("lgbmb".to_string(), vlgbmb);
                 cols.insert("lgbmc".to_string(), vlgbmc);
+                // Phase 3 coverage-gate (M2555): regime context, observation-only.
+                // Zero extra retrieval math: max/margin/interactions from lib/cleav.
+                // Dumped automatically with dump_scores; train twin is coverage_derived.
+                {
+                    if let (Some(libv), Some(cleavv)) = (cols.get("lib"), cols.get("cleav")) {
+                        let (vmax, vmarg, vlxc, vcxnc) = coverage_derived(libv, cleavv);
+                        cols.insert("covmax".to_string(), vmax);
+                        cols.insert("covmargin".to_string(), vmarg);
+                        cols.insert("libxcov".to_string(), vlxc);
+                        cols.insert("cleavxnocov".to_string(), vcxnc);
+                    }
+                }
                 // LGBMR: trained Phase-2 ranker (observation only, never
                 // fused). Quarantined to 0.0 unless the model loaded AND fp
                 // is live (the model trained on live-fp features) AND the
@@ -3766,6 +3778,16 @@ fn sengine(params: EngineParams) {
         cols.insert("lgbma".to_string(), vlgbma);
         cols.insert("lgbmb".to_string(), vlgbmb);
         cols.insert("lgbmc".to_string(), vlgbmc);
+        // Phase 3 coverage-gate (M2555): regime context, observation-only.
+        {
+            if let (Some(libv), Some(cleavv)) = (cols.get("lib"), cols.get("cleav")) {
+                let (vmax, vmarg, vlxc, vcxnc) = coverage_derived(libv, cleavv);
+                cols.insert("covmax".to_string(), vmax);
+                cols.insert("covmargin".to_string(), vmarg);
+                cols.insert("libxcov".to_string(), vlxc);
+                cols.insert("cleavxnocov".to_string(), vcxnc);
+            }
+        }
         // LGBMR: trained Phase-2 ranker (observation only, never
         // fused). Quarantined to 0.0 unless the model loaded AND fp
         // is live (the model trained on live-fp features) AND the

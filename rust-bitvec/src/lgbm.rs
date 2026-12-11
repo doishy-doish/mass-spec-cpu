@@ -195,6 +195,37 @@ pub fn load_lgbm_order(path: &str, n_features: usize) -> Option<Vec<String>> {
     Some(v)
 }
 
+/// Phase 3 coverage-gate (M2555): query-level regime context from lib/cleav.
+/// covmax = max non-NaN lib else 0; covmargin = max-second else 0;
+/// libxcov = lib_or_0 * covmax; cleavxnocov = cleav_or_0 * (1-covmax).
+/// Bit-identical twin: scripts/train_lgbm.py coverage_derived + JS parity-here 13/13.
+/// NaN-safe: missing lib/cleav map to 0 in interactions, cov itself 0 when no signal.
+pub fn coverage_derived(lib: &[f64], cleav: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+    let mut filt: Vec<f64> = lib.iter().copied().filter(|x| *x == *x).collect();
+    filt.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    let (covmax, covmargin) = if filt.is_empty() {
+        (0.0, 0.0)
+    } else if filt.len() == 1 {
+        (filt[0], 0.0)
+    } else {
+        (filt[0], filt[0] - filt[1])
+    };
+    let n = lib.len();
+    let mut vmax = Vec::with_capacity(n);
+    let mut vmarg = Vec::with_capacity(n);
+    let mut vlxc = Vec::with_capacity(n);
+    let mut vcxnc = Vec::with_capacity(n);
+    for i in 0..n {
+        let l = if lib[i] == lib[i] { lib[i] } else { 0.0 };
+        let c = if i < cleav.len() && cleav[i] == cleav[i] { cleav[i] } else { 0.0 };
+        vmax.push(covmax);
+        vmarg.push(covmargin);
+        vlxc.push(l * covmax);
+        vcxnc.push(c * (1.0 - covmax));
+    }
+    (vmax, vmarg, vlxc, vcxnc)
+}
+
 pub fn lgbm_score(model: &LgbmModel, feats: &[f64]) -> f64 {
     let mut s = 0.0;
     for t in &model.trees {

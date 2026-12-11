@@ -23,6 +23,25 @@ import sys
 EXCLUDE = {"z", "rrf", "cascade", "router", "zw", "rrfw", "rrfb", "binw",
            "lgbma", "lgbmb", "lgbmc", "nrrf"}
 CORE = ["lib", "stein", "mass", "cleav", "fp", "entw", "gate"]
+DERIVED = ["covmax", "covmargin", "libxcov", "cleavxnocov"]
+
+
+def coverage_derived(lib_vals, cleav_vals):
+    filt = [x for x in lib_vals if x == x]
+    if filt:
+        s = sorted(filt, reverse=True)
+        covmax = s[0]
+        covmargin = s[0] - s[1] if len(s) > 1 else 0.0
+    else:
+        covmax = 0.0
+        covmargin = 0.0
+    n = len(lib_vals)
+    covmax_v = [covmax] * n
+    covmargin_v = [covmargin] * n
+    libxcov_v = [((lib_vals[i] if lib_vals[i] == lib_vals[i] else 0.0) * covmax) for i in range(n)]
+    cleavxnocov_v = [((cleav_vals[i] if cleav_vals[i] == cleav_vals[i] else 0.0) * (1.0 - covmax)) for i in range(n)]
+    return {"covmax": covmax_v, "covmargin": covmargin_v, "libxcov": libxcov_v, "cleavxnocov": cleavxnocov_v}
+
 
 
 def mrr_at_k(scores, labels, k=25):
@@ -75,6 +94,8 @@ def main() -> int:
         common = ch if common is None else (common & ch)
     if common:
         feats = [c for c in CORE if c in common] + sorted(c for c in common if c not in CORE)
+        if "lib" in feats and "cleav" in feats:
+            feats = feats + [d for d in DERIVED if d not in feats]
     for fi, rec in queries:
         gid = int(rec["qi"])  # raw qi: same query across dump variants stays in one fold (M2551ag)
         if not feats or any(c not in rec["s"] for c in feats):
@@ -88,8 +109,26 @@ def main() -> int:
         if not any(y):
             dropped_allneg += 1
             continue
+        deriv = None
+        if "covmax" in feats:
+            try:
+                deriv = coverage_derived([float(x) for x in rec["s"]["lib"]], [float(x) for x in rec["s"]["cleav"]])
+            except Exception:
+                deriv = None
+            if deriv is None or any(len(deriv[d]) != n for d in DERIVED if d in feats):
+                dropped_channel += 1
+                continue
         for j in range(n):
-            rows.append((gid, [float(rec["s"][c][j]) for c in feats], y[j]))
+            if deriv is None:
+                rows.append((gid, [float(rec["s"][c][j]) for c in feats], y[j]))
+            else:
+                fv = []
+                for c in feats:
+                    if c in deriv:
+                        fv.append(float(deriv[c][j]))
+                    else:
+                        fv.append(float(rec["s"][c][j]))
+                rows.append((gid, fv, y[j]))
     print("feats=%s rows=%d dropped_allneg=%d" % (feats, len(rows), dropped_allneg), flush=True)
 
     dbg_qi = sorted(set(int(rec["qi"]) for _, rec in queries))
@@ -164,7 +203,7 @@ def main() -> int:
         final = lgb.train({"objective": "lambdarank", "learning_rate": 0.05,
                            "num_leaves": 31, "seed": a.seed, "verbose": -1,
                            "min_data_in_leaf": 50, "feature_fraction": 0.8,
-                           "bagging_fraction": 0.8, "bagging_freq": 1,
+                           "bagging_fraction": 0.8, "bagging_freq": 1},
                           dall, num_boost_round=a.rounds)
         final.save_model(a.model)
         if a.features:
