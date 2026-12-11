@@ -42,6 +42,7 @@ mod boundary;
 #[allow(dead_code)]
 mod slim;
 mod fp_feats;
+mod lgbm;
 mod bits;
 mod slimbuild;
 mod train_fp;
@@ -78,10 +79,10 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 33] = [
+const VARIANTS: [&str; 34] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
-    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung", "motif",
+    "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung", "motif", "lgbmr",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -667,6 +668,11 @@ struct EngineParams {
     /// quarantined at 0.0 (safe default until weights land).
     #[serde(default)]
     fp_weights: Option<String>,
+    /// Phase 2: trained LightGBM ranker (data/lgbm_model.txt layout,
+    /// written by scripts/train_lgbm.py on acceptance). None = lgbmr
+    /// channel stays quarantined at 0.0 (safe default until weights land).
+    #[serde(default)]
+    lgbm_model: Option<String>,
 }
 
 impl EngineParams {
@@ -700,6 +706,7 @@ impl EngineParams {
             store: None,
             held: Vec::new(),
             fp_weights: None,
+            lgbm_model: None,
         }
     }
 }
@@ -717,6 +724,7 @@ use crate::fp_feats::{
     FEAT_CE_SPREAD, FEAT_COLLIDE, FEAT_DEFECT, FEAT_INST_FAM, FEAT_INST_KNOWN,
     FEAT_PREC, FP_INDIM, FP_NBIN,
 };
+use crate::lgbm::{lgbm_feature_order, lgbm_score, load_lgbm_model, LgbmModel};
 struct FpModel {
     hid: usize,
     mask: u32,
@@ -2286,6 +2294,7 @@ fn fuse_rank(
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
     let lgbmb = col("lgbmb");
     let lgbmc = col("lgbmc");
+    let lgbmr = col("lgbmr"); // trained Phase-2 ranker (observation only)
     let z_of = |xs: &[f64]| -> Vec<f64> {
         let mean = xs.iter().sum::<f64>() / xs.len().max(1) as f64;
         let s = sample_std(xs, mean) + 1e-9;
@@ -2448,6 +2457,7 @@ fn fuse_rank(
         ("lgbma", lgbma),
         ("lgbmb", lgbmb),
         ("lgbmc", lgbmc),
+        ("lgbmr", lgbmr),
         ("z", &z),
         ("rrf", &rrf),
         ("rrfb", &rrfb),
@@ -2861,6 +2871,16 @@ fn sengine(params: EngineParams) {
         m
     });
     let fp_live = fp_model.is_some();
+    // Phase 2: trained LightGBM ranker. None = lgbmr quarantined at 0.0.
+    let lgbm_model: Option<LgbmModel> = params.lgbm_model.as_ref().and_then(|p| {
+        let m = load_lgbm_model(p);
+        eprintln!(
+            "sengine: lgbm model {} ({})",
+            if m.is_some() { "loaded" } else { "MISSING-or-corrupt, lgbmr=0" },
+            p
+        );
+        m
+    });
     for line in lines {
         let line = line.expect("sengine: read");
         if line.trim().is_empty() {
@@ -3298,6 +3318,39 @@ fn sengine(params: EngineParams) {
                 cols.insert("lgbma".to_string(), vlgbma);
                 cols.insert("lgbmb".to_string(), vlgbmb);
                 cols.insert("lgbmc".to_string(), vlgbmc);
+                // LGBMR: trained Phase-2 ranker (observation only, never
+                // fused). Quarantined to 0.0 unless the model loaded AND fp
+                // is live (the model trained on live-fp features) AND the
+                // emitted column set matches the training width.
+                let vlgbmr = {
+                    let order = if lgbm_model.is_some() && fp_live {
+                        lgbm_feature_order(&cols).filter(|o| {
+                            o.len() <= 64
+                                && lgbm_model
+                                    .as_ref()
+                                    .map(|m| m.n_features == o.len())
+                                    .unwrap_or(false)
+                        })
+                    } else {
+                        None
+                    };
+                    let mut v = Vec::with_capacity(cands.len());
+                    for ci in 0..cands.len() {
+                        let s = match (&lgbm_model, &order) {
+                            (Some(m), Some(o)) => {
+                                let mut fv = [0.0f64; 64];
+                                for (i, name) in o.iter().enumerate() {
+                                    fv[i] = cols.get(name.as_str()).map(|c| c[ci]).unwrap_or(f64::NAN);
+                                }
+                                lgbm_score(m, &fv[..o.len()])
+                            }
+                            _ => 0.0,
+                        };
+                        v.push(s);
+                    }
+                    v
+                };
+                cols.insert("lgbmr".to_string(), vlgbmr);
                 // nrrf (E64): cross-channel sharp neural consensus scores per
                 // spectrum; fuse_molecule_rrf fuses them across spectra like
                 // every other variant (RRF-60 across spectra is unchanged).
@@ -3696,6 +3749,39 @@ fn sengine(params: EngineParams) {
         cols.insert("lgbma".to_string(), vlgbma);
         cols.insert("lgbmb".to_string(), vlgbmb);
         cols.insert("lgbmc".to_string(), vlgbmc);
+        // LGBMR: trained Phase-2 ranker (observation only, never
+        // fused). Quarantined to 0.0 unless the model loaded AND fp
+        // is live (the model trained on live-fp features) AND the
+        // emitted column set matches the training width.
+        let vlgbmr = {
+            let order = if lgbm_model.is_some() && fp_live {
+                lgbm_feature_order(&cols).filter(|o| {
+                    o.len() <= 64
+                        && lgbm_model
+                            .as_ref()
+                            .map(|m| m.n_features == o.len())
+                            .unwrap_or(false)
+                })
+            } else {
+                None
+            };
+            let mut v = Vec::with_capacity(cands.len());
+            for ci in 0..cands.len() {
+                let s = match (&lgbm_model, &order) {
+                    (Some(m), Some(o)) => {
+                        let mut fv = [0.0f64; 64];
+                        for (i, name) in o.iter().enumerate() {
+                            fv[i] = cols.get(name.as_str()).map(|c| c[ci]).unwrap_or(f64::NAN);
+                        }
+                        lgbm_score(m, &fv[..o.len()])
+                    }
+                    _ => 0.0,
+                };
+                v.push(s);
+            }
+            v
+        };
+        cols.insert("lgbmr".to_string(), vlgbmr);
         let keys: Vec<String> = cands.iter().map(|c| c.key.clone()).collect();
         let t_chan = t0.elapsed();
         let (mut ranked, oracle_rank) = fuse_rank(&keys, &cols, &params, oracle_truth.as_deref());
