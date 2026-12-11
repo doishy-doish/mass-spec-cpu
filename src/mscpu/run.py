@@ -130,7 +130,7 @@ def load_table(path: str, train: bool = True) -> dict:
                 "adduct", "instrument_type", "ms2_mzs",
                 "ms2_normalized_intensities"]
     else:
-        want = ["molecule_id", "precursor_mz", "adduct",
+        want = ["molecule_id", "precursor_mz", "adduct", "instrument_type",
                 "ms2_mzs", "ms2_normalized_intensities"]
     pf = pq.ParquetFile(path, memory_map=True)
     nb = pf.num_row_groups
@@ -147,6 +147,7 @@ def load_table(path: str, train: bool = True) -> dict:
             instrument.extend(str(x) for x in batch.column(_idx["instrument_type"]).to_pylist())
         else:
             mid.extend(str(x) for x in batch.column(_idx["molecule_id"]).to_pylist())
+            instrument.extend(str(x) for x in batch.column(_idx["instrument_type"]).to_pylist())
         prec.extend(float(x) for x in batch.column(_idx["precursor_mz"]).to_pylist())
         adduct.extend(str(x) for x in batch.column(_idx["adduct"]).to_pylist())
         _mcol = batch.column(_idx["ms2_mzs"])
@@ -168,6 +169,7 @@ def load_table(path: str, train: bool = True) -> dict:
         T["instrument"] = instrument
     else:
         T["mid"] = mid
+        T["instrument"] = instrument
     T["prec"] = prec
     T["adduct"] = adduct
     T["mzs"] = mzs
@@ -528,7 +530,12 @@ def build_engine_query(qrec: dict, cand_keys, pool_keys,
             ce = None
     except (TypeError, ValueError):
         ce = None
-    return {"q": {"mzs": qm, "ints": qi_, "prec": float(qrec["prec"]), "ce": ce},
+    _ad = qrec.get("adduct")
+    _ad = None if _ad is None else str(_ad)
+    _in = qrec.get("inst")
+    _in = None if _in is None else str(_in)
+    return {"q": {"mzs": qm, "ints": qi_, "prec": float(qrec["prec"]), "ce": ce,
+                  "adduct": _ad, "inst": _in},
             "cand_keys": [str(k) for k in cand_keys],
             "pool_keys": [str(k) for k in pool_keys], "qi": int(qi),
             "qnm": (None if qnm is None else float(qnm)),
@@ -940,7 +947,9 @@ def score_one(sel, engine):
                                        _SE["qnm"].get(qi), _otruth)
     else:
         qrec = {"mzs": _SE["qmzs"][qi], "ints": _SE["qints"][qi], "prec": prec_q,
-                "ce": (_SE.get("qce") or {}).get(qi)}
+                "ce": (_SE.get("qce") or {}).get(qi),
+                "adduct": (_SE.get("qadduct") or {}).get(qi),
+                "inst": (_SE.get("qinst") or {}).get(qi)}
         qmsg = build_engine_query(qrec, cand_keys, pool_keys, qi,
                                   _SE["qnm"].get(qi), _otruth)
     try:
@@ -974,6 +983,10 @@ def score_one(sel, engine):
                 _col = _sc.get(_v)
                 if isinstance(_col, list) and len(_col) == len(_ck):
                     _rec["s"][_v] = [float(_x) for _x in _col]
+            for _qn in ("qbpeak", "qion", "qinstfam", "qinstknown", "qadslot"):
+                _col = _sc.get(_qn)
+                if isinstance(_col, list) and len(_col) == len(_ck):
+                    _rec["s"][_qn] = [float(_x) for _x in _col]
             if _rec["s"]:
                 _dp.append(_rec)
     except Exception:
@@ -2055,7 +2068,9 @@ def main() -> None:
                         _qm = build_engine_query_erun(int(_qi), list(sel[3]), list(sel[4]), float(_qv))
                     else:
                         _qr = {"mzs": _SE["qmzs"][int(_qi)], "ints": _SE["qints"][int(_qi)],
-                               "prec": float(sel[5]), "ce": (_SE.get("qce") or {}).get(int(_qi))}
+                               "prec": float(sel[5]), "ce": (_SE.get("qce") or {}).get(int(_qi)),
+                               "adduct": (_SE.get("qadduct") or {}).get(int(_qi)),
+                               "inst": (_SE.get("qinst") or {}).get(int(_qi))}
                         _qm = build_engine_query(_qr, list(sel[3]), list(sel[4]), int(_qi), float(_qv))
                     try:
                         _o = engine.query(_qm)

@@ -248,6 +248,24 @@ struct CSpectra {
 }
 
 fn prepare(mzs: &[f64], ints: &[f64], prec: f64, qpeak: f64, qloss: f64, ce: Option<f64>, adduct: Option<&str>, inst: Option<&str>) -> CSpectra {
+/// M2559 query-scalar channels (qbpeak/qion/qinstfam/qinstknown/qadslot).
+/// Single definition used by both scoring sites; the JS parity-here prototype
+/// (9/9 + order) is the cross-language twin. All values have unknown sentinels
+/// (bpeak 0.0, ion 0.0, fam -1/known 0, slot 17) so train/serve never skew.
+fn qscalar_vals(q: &RawSpec) -> (f64, f64, f64, f64, f64) {
+    let bpeak = q.ints.iter().copied().filter(|x| *x == *x).fold(0.0f64, f64::max);
+    let ad = q.adduct.as_deref().unwrap_or("");
+    let ion = if ad.trim_end().ends_with('+') {
+        1.0
+    } else if ad.trim_end().ends_with('-') {
+        -1.0
+    } else {
+        0.0
+    };
+    let slot = adduct_slot(ad) as f64;
+    let (ff, fk) = inst_feat(inst_fam_id(q.inst.as_deref().unwrap_or("")));
+    (bpeak, ion, ff as f64, fk as f64, slot)
+}
     let (mz, w) = clean(mzs, ints, prec);
     let norm = w.iter().map(|x| x * x).sum();
     // Stein-Scott-lite mass weights (mass-linear, mz/1000 scale): same peaks, high-mass
@@ -3342,7 +3360,18 @@ fn sengine(params: EngineParams) {
                         cols.insert("cleavxnocov".to_string(), vcxnc);
                     }
                 }
-                // LGBMR: trained Phase-2 ranker (observation only, never
+                // M2559 query-scalar channels: per-query constants as features.
+                // Engine-emitted (dump copies them verbatim); qscalar_vals is the single source.
+                {
+                    let (bpeak, ion, ff, fk, slot) = qscalar_vals(q);
+                    let nq = cands.len();
+                    cols.insert("qbpeak".to_string(), vec![bpeak; nq]);
+                    cols.insert("qion".to_string(), vec![ion; nq]);
+                    cols.insert("qinstfam".to_string(), vec![ff; nq]);
+                    cols.insert("qinstknown".to_string(), vec![fk; nq]);
+                    cols.insert("qadslot".to_string(), vec![slot; nq]);
+                }
+// LGBMR: trained Phase-2 ranker (observation only, never
                 // fused). Quarantined to 0.0 unless the model loaded AND fp
                 // is live (the model trained on live-fp features) AND the
                 // emitted column set matches the training width.
@@ -3788,7 +3817,18 @@ fn sengine(params: EngineParams) {
                 cols.insert("cleavxnocov".to_string(), vcxnc);
             }
         }
-        // LGBMR: trained Phase-2 ranker (observation only, never
+                // M2559 query-scalar channels: per-query constants as features.
+        // Engine-emitted (dump copies them verbatim); qscalar_vals is the single source.
+        {
+            let (bpeak, ion, ff, fk, slot) = qscalar_vals(&q);
+            let nq = cands.len();
+            cols.insert("qbpeak".to_string(), vec![bpeak; nq]);
+            cols.insert("qion".to_string(), vec![ion; nq]);
+            cols.insert("qinstfam".to_string(), vec![ff; nq]);
+            cols.insert("qinstknown".to_string(), vec![fk; nq]);
+            cols.insert("qadslot".to_string(), vec![slot; nq]);
+        }
+// LGBMR: trained Phase-2 ranker (observation only, never
         // fused). Quarantined to 0.0 unless the model loaded AND fp
         // is live (the model trained on live-fp features) AND the
         // emitted column set matches the training width.
@@ -4481,6 +4521,16 @@ mod engine_tests {
         assert_eq!(funnel_topk(&keys, 99).len(), 3);
     }
 
+    #[test]
+    fn qscalar_vals_match_parity_prototype() {
+        // M2559: twins the JS parity-here (9/9): t2/pb/unknown.
+        let q = RawSpec { mzs: vec![100.0], ints: vec![0.1, 0.5, 1.0], prec: 500.0, ce: None, adduct: Some("[M+H]+".to_string()), inst: Some("timsTOF".to_string()) };
+        assert_eq!(qscalar_vals(&q), (1.0, 1.0, 0.0, 1.0, 0.0));
+        let q2 = RawSpec { mzs: vec![], ints: vec![], prec: 0.0, ce: None, adduct: Some("[M-H]-".to_string()), inst: Some("LC-ESI-QTOF".to_string()) };
+        assert_eq!(qscalar_vals(&q2), (0.0, -1.0, 0.25, 1.0, 1.0));
+        let q3 = RawSpec { mzs: vec![], ints: vec![], prec: 0.0, ce: None, adduct: None, inst: None };
+        assert_eq!(qscalar_vals(&q3), (0.0, 0.0, -1.0, 0.0, 17.0));
+    }
     #[test]
     fn reply_scores_present_only_when_dumped() {
         // scores=None serializes without the key (normal runs pay nothing);
