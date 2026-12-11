@@ -21,8 +21,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
-      - name: Install torch CPU only
-        run: pip install --upgrade pip && pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install torch CPU + ckpt unpickle deps
+        run: pip install --upgrade pip && pip install torch omegaconf --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
       - name: Check verifier script present
         run: |
           test -f verify_frigid.py || (echo "MISSING: add verify_frigid.py to repo root next to .github/workflows/"; exit 1)
