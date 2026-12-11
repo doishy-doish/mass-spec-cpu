@@ -59,17 +59,29 @@ def main() -> int:
     print("pairs files=%d queries=%d" % (len(files), len(queries)), flush=True)
 
     feats = None
-    rows = []  # (qi, feat_vec, y)
+    rows = []  # (gid, feat_vec, y)
     dropped_allneg = 0
+    dropped_channel = 0
+    # pass 1: feats = CORE-ordered INTERSECTION over positive recs. First-record
+    # feats silently dropped 364/374 queries when dump channels differed (M2551ae).
+    posrecs = []
+    for fi, rec in queries:
+        if any(int(v) for v in rec["y"]):
+            posrecs.append((fi, rec))
+    common = None
+    for fi, rec in posrecs:
+        ch = set(c for c in rec["s"] if c not in EXCLUDE)
+        common = ch if common is None else (common & ch)
+    if common:
+        feats = [c for c in CORE if c in common] + sorted(c for c in common if c not in CORE)
     for fi, rec in queries:
         gid = fi * 1000000 + int(rec["qi"])
-        ch = [c for c in rec["s"] if c not in EXCLUDE]
-        if feats is None:
-            feats = [c for c in CORE if c in ch] + [c for c in sorted(ch) if c not in CORE]
         if not feats or any(c not in rec["s"] for c in feats):
+            dropped_channel += 1
             continue
         n = len(rec["keys"])
         if any(len(rec["s"][c]) != n for c in feats):
+            dropped_channel += 1
             continue
         y = [int(v) for v in rec["y"]]
         if not any(y):
@@ -82,7 +94,8 @@ def main() -> int:
     dbg_qi = sorted(set(int(rec["qi"]) for _, rec in queries))
     dbg_gid = sorted(set(fi * 1000000 + int(rec["qi"]) for fi, rec in queries))
     metrics = {"files": len(files), "queries": len(queries), "feats": feats or [],
-               "rows": len(rows), "dropped_allneg": dropped_allneg, "accept": False,
+               "rows": len(rows), "dropped_allneg": dropped_allneg,
+               "dropped_channel": dropped_channel, "accept": False,
                "dbg_distinct_qi": len(dbg_qi), "dbg_distinct_gid": len(dbg_gid),
                "dbg_qi10": dbg_qi[:10], "dbg_gid10": dbg_gid[:10]}
     if not feats or len(rows) < 500:
