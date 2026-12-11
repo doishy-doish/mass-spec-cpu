@@ -38,6 +38,7 @@ def main() -> int:
     ap.add_argument("--glob", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", required=True)
+    ap.add_argument("--features", default=None)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rounds", type=int, default=500)
     a = ap.parse_args()
@@ -166,6 +167,9 @@ def main() -> int:
                            "bagging_fraction": 0.8, "bagging_freq": 1},
                           dall, num_boost_round=a.rounds)
         final.save_model(a.model)
+        if a.features:
+            json.dump(feats, open(a.features, "w"))
+            print("features saved " + a.features, flush=True)
         print("model saved " + a.model, flush=True)
     json.dump(metrics, open(a.out, "w"), indent=1)
     return 0
