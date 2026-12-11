@@ -32,7 +32,7 @@ from . import nh
 
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
             "ibncos", "ibnent", "ibn",
-            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "nrrf", "tree", "selmax", "selrank", "hung", "motif"]
+            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf", "tree", "selmax", "selrank", "hung", "motif"]
 
 # CONSENSUS (parallel poll, 2026-11-25, weighted 2026-12-02): weighted RRF
 # across the six orthogonal computed evidence axes. Scoring only â the pool
@@ -1532,6 +1532,10 @@ def main() -> None:
     if "bcew" in str(getattr(a, "out_suffix", "") or "") and os.path.exists("data/fp_mlp-bce.bin"):
         fusion["fp_weights"] = "data/fp_mlp-bce.bin"
         fusion["fp_neural"] = 1.0
+    # LGBMR (Phase 2): accepted ranker weights ship in-repo; serve live
+    # whenever the file exists (observation channel, never fused).
+    if os.path.exists("data/lgbm_model.txt"):
+        fusion["lgbm_model"] = "data/lgbm_model.txt"
     # M211: select FIRST from small arrays, preload ONLY the union of keys
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
     # copies (parent tables + engine raw table) exceed the 16GB runner â
@@ -2395,6 +2399,7 @@ def main() -> None:
             "mrr_lgbma": _avg(rrs.get("lgbma", [])),
             "mrr_lgbmb": _avg(rrs.get("lgbmb", [])),
             "mrr_lgbmc": _avg(rrs.get("lgbmc", [])),
+            "mrr_lgbmr": _avg(rrs.get("lgbmr", [])),
             "mrr_cons": _avg(rrs.get("cons", [])),
             "mrr_nrrf": _avg(rrs.get("nrrf", [])),
             "fusion": fusion,
