@@ -67,14 +67,24 @@ def main():
             # weights_only=True refuses to unpickle). CPU map, no exec of model code.
             obj = torch.load(p, map_location="cpu", weights_only=False)
             sd = obj.get("state_dict", obj) if isinstance(obj, dict) else obj
-            try:
-                n_params = sum(t.numel() for t in sd.values() if hasattr(t, "numel"))
-                n_tensors = len(sd)
-                keys = list(sd.keys())[:8]
-            except Exception as e:
-                n_params, n_tensors, keys = None, None, [f"<key-probe-failed: {e}>"]
-            log["torch"][name] = {"tensors": n_tensors, "params": n_params, "first_keys": keys}
-            print(f"[torch] {name}: tensors={n_tensors} params={n_params}", flush=True)
+            top_keys = list(obj.keys())[:10] if isinstance(obj, dict) else [type(obj).__name__]
+            # recurse: Lightning ckpts nest tensors under state_dict / callbacks / optim states
+            params, n_tensors = 0, 0
+            stack = [sd]
+            while stack:
+                cur = stack.pop()
+                if isinstance(cur, dict):
+                    stack.extend(cur.values())
+                elif hasattr(cur, "numel"):
+                    try:
+                        params += cur.numel()
+                        n_tensors += 1
+                    except Exception:
+                        pass
+            log["torch"][name] = {"tensors": n_tensors, "params": params,
+                                  "top_keys": top_keys,
+                                  "state_dict_len": len(sd) if isinstance(sd, dict) else None}
+            print(f"[torch] {name}: tensors={n_tensors} params={params}", flush=True)
     except ImportError:
         log["torch"] = {"skipped": "torch not installed in this job"}
         print("[torch] skipped (torch not installed)", flush=True)
