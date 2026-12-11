@@ -21,7 +21,9 @@ import sys
 # Fusion/ranked lists are outcomes, not features. Hand-set stumps excluded so
 # the ranker learns from channels, not from our own heuristics (no circularity).
 EXCLUDE = {"z", "rrf", "cascade", "router", "zw", "rrfw", "rrfb", "binw",
-           "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf"}
+           "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf",
+           "ibn", "ibnent", "ibncos", "bin", "lib", "stein", "ent", "frag",
+           "libce"}  // ABLATION-A M2559n: drop t2-degenerate spectra family (truth rows exactly 0.0); sibling exclusion or the artifact survives
 CORE = ["lib", "stein", "mass", "cleav", "fp", "entw", "gate"]
 DERIVED = ["covmax", "covmargin", "libxcov", "cleavxnocov"]
 
