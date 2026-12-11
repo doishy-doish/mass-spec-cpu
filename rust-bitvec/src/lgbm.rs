@@ -169,6 +169,32 @@ pub fn lgbm_feature_order(cols: &HashMap<String, Vec<f64>>) -> Option<Vec<String
     }
 }
 
+/// Trainer-emitted feature order (data/lgbm_features.json): a JSON array of
+/// channel names written by scripts/train_lgbm.py on acceptance. Accepted
+/// only if non-empty, duplicate-free, every name short, and len == the
+/// loaded model width (per-query cols-membership is checked at scoring).
+pub fn load_lgbm_order(path: &str, n_features: usize) -> Option<Vec<String>> {
+    if n_features == 0 || n_features > 64 {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    if text.len() > 1_000_000 {
+        return None;
+    }
+    let v: Vec<String> = serde_json::from_str(&text).ok()?;
+    if v.len() != n_features || v.is_empty() {
+        return None;
+    }
+    if v.iter().any(|c| c.is_empty() || c.len() > 64) {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    if v.iter().any(|c| !seen.insert(c.clone())) {
+        return None;
+    }
+    Some(v)
+}
+
 pub fn lgbm_score(model: &LgbmModel, feats: &[f64]) -> f64 {
     let mut s = 0.0;
     for t in &model.trees {
