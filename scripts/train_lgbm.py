@@ -94,15 +94,17 @@ def main() -> int:
         common = ch if common is None else (common & ch)
     if common:
         feats = [c for c in CORE if c in common] + sorted(c for c in common if c not in CORE)
-        if "lib" in feats and "cleav" in feats:
-            feats = feats + [d for d in DERIVED if d not in feats]
+    base_feats = list(feats) if feats else []
+    use_derived = ("lib" in base_feats and "cleav" in base_feats)
+    if use_derived:
+        feats = base_feats + [d for d in DERIVED if d not in base_feats]
     for fi, rec in queries:
         gid = int(rec["qi"])  # raw qi: same query across dump variants stays in one fold (M2551ag)
-        if not feats or any(c not in rec["s"] for c in feats):
+        if not base_feats or any(c not in rec["s"] for c in base_feats):
             dropped_channel += 1
             continue
         n = len(rec["keys"])
-        if any(len(rec["s"][c]) != n for c in feats):
+        if any(len(rec["s"][c]) != n for c in base_feats):
             dropped_channel += 1
             continue
         y = [int(v) for v in rec["y"]]
@@ -110,17 +112,17 @@ def main() -> int:
             dropped_allneg += 1
             continue
         deriv = None
-        if "covmax" in feats:
+        if use_derived:
             try:
                 deriv = coverage_derived([float(x) for x in rec["s"]["lib"]], [float(x) for x in rec["s"]["cleav"]])
             except Exception:
                 deriv = None
-            if deriv is None or any(len(deriv[d]) != n for d in DERIVED if d in feats):
+            if deriv is None or any(len(deriv[d]) != n for d in DERIVED):
                 dropped_channel += 1
                 continue
         for j in range(n):
             if deriv is None:
-                rows.append((gid, [float(rec["s"][c][j]) for c in feats], y[j]))
+                rows.append((gid, [float(rec["s"][c][j]) for c in base_feats], y[j]))
             else:
                 fv = []
                 for c in feats:
