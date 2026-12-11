@@ -54,6 +54,23 @@ def main():
             if not ok:
                 print(f"FATAL: {name} mismatch", flush=True)
                 sys.exit(2)
+    # Unpack DLM.ckpt from the FRIGID bundle (single member) so the torch
+    # probe below loads the actual generative model, not just the tarball.
+    import tarfile
+    for name in list(log["files"]):
+        if name.endswith(".tar.gz") and log["files"][name]["ok"]:
+            p = os.path.join("checkpoints", name)
+            print(f"[untar] extracting DLM.ckpt from {p} ...", flush=True)
+            with tarfile.open(p, "r:gz") as tf:
+                members = [m for m in tf.getmembers() if m.name.endswith("DLM.ckpt")]
+                if not members:
+                    print(f"FATAL: no DLM.ckpt in {name}", flush=True)
+                    sys.exit(2)
+                tf.extractall(path="checkpoints", members=members)
+                print(f"[untar] extracted {[m.name for m in members]}", flush=True)
+            for m in members:
+                log["files"][m.name] = {"size": os.path.getsize(os.path.join("checkpoints", m.name)),
+                                        "from": name, "ok": True}
     # CPU torch.load probe (no CUDA, no train)
     try:
         import torch
