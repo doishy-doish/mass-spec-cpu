@@ -157,7 +157,7 @@ pub fn lgbm_feature_order(cols: &HashMap<String, Vec<f64>>) -> Option<Vec<String
     }
     let mut order: Vec<String> = LGBM_CORE
         .iter()
-        .filter(|c| cols.contains_key(*c))
+        .filter(|c| cols.contains_key(**c))
         .map(|c| c.to_string())
         .collect();
     rest.sort();
