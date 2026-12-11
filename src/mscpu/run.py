@@ -1536,6 +1536,8 @@ def main() -> None:
     # whenever the file exists (observation channel, never fused).
     if os.path.exists("data/lgbm_model.txt"):
         fusion["lgbm_model"] = "data/lgbm_model.txt"
+    if os.path.exists("data/lgbm_features.json"):
+        fusion["lgbm_features"] = "data/lgbm_features.json"
     # M211: select FIRST from small arrays, preload ONLY the union of keys
     # queries touch, slim T BEFORE spawning the engine. Two full in-memory
     # copies (parent tables + engine raw table) exceed the 16GB runner â
