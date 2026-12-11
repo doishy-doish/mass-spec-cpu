@@ -538,9 +538,9 @@ jobs:
                       # consistency instead: mrr must be exactly 0 when tin==0.
                       need(out.get("mrr",1) == 0.0, f"class3 integrity: mrr={out.get('mrr')} > 0 with truth_in_union=0 — engine ranked keys it never received")
                       need(out.get("mrr_lib",1) < 0.2, f"class3 mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (leak?)")
-                      elif mask == "cross" and not _pb:
-                          need(out.get("truth_in_union", -1) == 0, f"cross-blind: truth_in_union={out.get('truth_in_union')} — held spectra in library (strip broken)")
-                          need(out.get("mrr_lib",1) < 0.2, f"cross-blind mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (slim store restore? use pb arm for library-known)")
+                  elif mask == "cross" and not _pb:
+                      need(out.get("truth_in_union", -1) == 0, f"cross-blind: truth_in_union={out.get('truth_in_union')} — held spectra in library (strip broken)")
+                      need(out.get("mrr_lib",1) < 0.2, f"cross-blind mrr_lib {out.get('mrr_lib')} >= 0.2 — blindness violated (slim store restore? use pb arm for library-known)")
           # SUB-ARM hard checks (submission-identical): valid at any n.
           if (os.environ.get("ARM","") or "blind") == "sub":
               need(isinstance(out.get("mrr_sub_z"), (int, float)), "sub arm: mrr_sub_z missing/not-a-number — sub scoring never ran")
