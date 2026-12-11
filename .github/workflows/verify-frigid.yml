@@ -26,6 +26,11 @@ jobs:
       - name: Check verifier script present
         run: |
           test -f verify_frigid.py || (echo "MISSING: add verify_frigid.py to repo root next to .github/workflows/"; exit 1)
+      - name: Restore weight cache (avoids re-download)
+        uses: actions/cache@v4
+        with:
+          path: checkpoints
+          key: frigid-weights-v1
       - name: Run verifier (MIST-only default)
         run: python verify_frigid.py ${{ inputs.files }}
       - name: Upload small log only
