@@ -1,0 +1,36 @@
+# Copy this file to <your-github-repo>/.github/workflows/verify-frigid.yml and run it
+# from the Actions tab (workflow_dispatch). CPU-only. Downloads ~2.9GB total
+# (2.61GB FRIGID bundle + 289MB MIST) onto the runner, NOT into this workspace.
+# Pull back only the small frigid-verify-log.json artifact into scratch.
+name: verify-frigid-weights
+
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: "Space-separated subset (default: MIST ckpts only, skips 2.6GB). Empty = MIST-only."
+        required: false
+        default: "mist_msg_aug.ckpt mist_canopus_aug.ckpt"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install torch CPU only
+        run: pip install --upgrade pip && pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Check verifier script present
+        run: |
+          test -f verify_frigid.py || (echo "MISSING: add verify_frigid.py to repo root next to .github/workflows/"; exit 1)
+      - name: Run verifier (MIST-only default)
+        run: python verify_frigid.py ${{ inputs.files }}
+      - name: Upload small log only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frigid-verify-log
+          path: frigid-verify-log.json
