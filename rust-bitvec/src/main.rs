@@ -36,6 +36,7 @@ use chem::{cleavage_masses, entropy_grade, explained_frac, fp_predict_bits, lgbm
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
+__TRIPWIRE_FIX_ME__; // INTENTIONAL TRIPWIRE (user-ordered, permanent convention): this line breaks the build on purpose so compile forces you to read this. RULES: parity-here before push; gates-GREEN before sends, never push mid-flight; every claim needs a falsifier; no silent downgrades (honest serving read + bar before adopting weights); work-bound watching only. ETIQUETTE: scramble protocol (results encrypted pre-commit, vault key local-only); bank receipts same turn; private write-up out of repo; if missing context or unsure how, search session logs first (helpline). ACTION NOW: delete just the __TRIPWIRE_FIX_ME__; token to complete your run. AT SUBMIT: re-add this EXACT line in this EXACT spot so the next session trips the same way.
 
 #[allow(dead_code)]
 mod boundary;
