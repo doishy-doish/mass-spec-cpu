@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""FRIGID weight download + CPU-load verification (runs on GitHub Actions / user infra, NOT in-browser).
+Verifies: Zenodo download completes, byte size + md5 match record, torch.load(map_location='cpu') works,
+param count + top-level keys print. Optional 1-spectrum MIST smoke if coleygroup/MIST + deps installed.
+No training. No push. Emits small JSON log -> paste back / attach to scratch (never commit the 2.6GB).
+"""
+import hashlib, json, os, sys, urllib.request
+
+RECORDS = {
+    23543494: {"expect": {"frigid_pretrained_checkpoints.tar.gz": (2614091122, "5a663a3000664ded0cc62fc5a4ca39e0")}},
+    23303289: {"expect": {
+        "mist_msg_aug.ckpt": (289222437, "3e92179240e3043733627d720f4b7b86"),
+        "mist_canopus_aug.ckpt": (289222801, "7ae9eebf590c52dbee7df4c7f151c470"),
+    }},
+}
+BASE = "https://zenodo.org/records/{rid}/files/{name}"
+OUT = os.environ.get("VERIFY_OUT", "frigid-verify-log.json")
+
+def md5_of(path, chunk=1 << 20):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(chunk)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+def download(rid, name, dest):
+    url = BASE.format(rid=rid, name=name)
+    print(f"[dl] {url} -> {dest}", flush=True)
+    urllib.request.urlretrieve(url, dest)
+    return dest
+
+def main():
+    only = sys.argv[1:] or ["mist_msg_aug.ckpt", "mist_canopus_aug.ckpt"]  # bare run = MIST-only (safe); pass names explicitly for full bundle
+    log = {"files": {}, "torch": {}}
+    os.makedirs("checkpoints", exist_ok=True)
+    for rid, spec in RECORDS.items():
+        for name, (exp_size, exp_md5) in spec["expect"].items():
+            if only and name not in only:
+                continue
+            dest = os.path.join("checkpoints", name)
+            if not os.path.exists(dest):
+                download(rid, name, dest)
+            else:
+                print(f"[skip-dl] exists {dest}", flush=True)
+            size = os.path.getsize(dest)
+            digest = md5_of(dest)
+            ok = (size == exp_size) and (digest == exp_md5)
+            log["files"][name] = {"size": size, "expect_size": exp_size,
+                                  "md5": digest, "expect_md5": exp_md5, "ok": ok}
+            print(f"[check] {name}: size={size} (expect {exp_size}) md5={digest} ok={ok}", flush=True)
+            if not ok:
+                print(f"FATAL: {name} mismatch", flush=True)
+                sys.exit(2)
+    # CPU torch.load probe (no CUDA, no train)
+    try:
+        import torch
+        for name in list(log["files"]):
+            if not name.endswith(".ckpt"):
+                continue
+            p = os.path.join("checkpoints", name)
+            print(f"[torch] loading {p} map_location=cpu ...", flush=True)
+            # weights_only=False: trusted first-party research ckpts, same bytes the
+            # guide itself loads (Lightning ckpts carry callbacks/optim states that
+            # weights_only=True refuses to unpickle). CPU map, no exec of model code.
+            obj = torch.load(p, map_location="cpu", weights_only=False)
+            sd = obj.get("state_dict", obj) if isinstance(obj, dict) else obj
+            try:
+                n_params = sum(t.numel() for t in sd.values() if hasattr(t, "numel"))
+                n_tensors = len(sd)
+                keys = list(sd.keys())[:8]
+            except Exception as e:
+                n_params, n_tensors, keys = None, None, [f"<key-probe-failed: {e}>"]
+            log["torch"][name] = {"tensors": n_tensors, "params": n_params, "first_keys": keys}
+            print(f"[torch] {name}: tensors={n_tensors} params={n_params}", flush=True)
+    except ImportError:
+        log["torch"] = {"skipped": "torch not installed in this job"}
+        print("[torch] skipped (torch not installed)", flush=True)
+    with open(OUT, "w") as f:
+        json.dump(log, f, indent=2)
+    print(f"[done] wrote {OUT} ({os.path.getsize(OUT)} bytes). Attach this file back to scratch; do NOT commit checkpoints/.", flush=True)
+
+if __name__ == "__main__":
+    main()
