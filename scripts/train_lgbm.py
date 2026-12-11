@@ -43,7 +43,7 @@ def main() -> int:
     a = ap.parse_args()
 
     files = sorted(_glob.glob(a.glob))
-    queries = []  # (file_idx, rec): qi collides across files, gid must include fi
+    queries = []  # (file_idx, rec)
     for fi, fp in enumerate(files):
         try:
             doc = json.load(open(fp))
@@ -75,7 +75,7 @@ def main() -> int:
     if common:
         feats = [c for c in CORE if c in common] + sorted(c for c in common if c not in CORE)
     for fi, rec in queries:
-        gid = fi * 1000000 + int(rec["qi"])
+        gid = int(rec["qi"])  # raw qi: same query across dump variants stays in one fold (M2551ag)
         if not feats or any(c not in rec["s"] for c in feats):
             dropped_channel += 1
             continue
