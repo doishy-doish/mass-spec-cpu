@@ -1,0 +1,27 @@
+# Copy to <repo>/.github/workflows/probe-runner.yml → Run workflow → download probe artifact.
+# Ground truth for "does it fit on GitHub": measures real disk/RAM/CPU, no weights downloaded.
+name: probe-runner
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Measure runner
+        run: |
+          echo "=== cpu ==="; nproc; lscpu | head -5
+          echo "=== ram ==="; free -h
+          echo "=== disk ==="; df -h / /tmp /home 2>/dev/null
+          echo "=== python ==="; python3 --version; pip --version
+          echo "=== limits ==="; ulimit -a | head -12
+      - name: Estimate FRIGID fit
+        run: |
+          python3 - <<'EOF'
+          need = {"frigid_bundle_tar_gb": 2.61, "mist_x2_gb": 0.58, "glacier_x2_gb": 0.11,
+                  "torch_cpu_env_gb": 3.0, "work_gb": 1.0}
+          print("weights+env estimate GB:", round(sum(need.values()), 2), need)
+          print("MIST-only estimate GB:", round(0.58 + 3.0 + 1.0, 2))
+          EOF
