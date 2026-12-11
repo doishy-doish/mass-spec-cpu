@@ -74,15 +74,26 @@ def main():
     # CPU torch.load probe (no CUDA, no train)
     try:
         import torch
+    except ImportError as e:
+        print(f"[torch] FATAL: torch itself missing: {e}", flush=True)
+        log["torch"] = {"fatal": f"torch missing: {e}"}
+        torch = None
+    if torch is not None:
         for name in list(log["files"]):
             if not name.endswith(".ckpt"):
                 continue
             p = os.path.join("checkpoints", name)
             print(f"[torch] loading {p} map_location=cpu ...", flush=True)
-            # weights_only=False: trusted first-party research ckpts, same bytes the
-            # guide itself loads (Lightning ckpts carry callbacks/optim states that
-            # weights_only=True refuses to unpickle). CPU map, no exec of model code.
-            obj = torch.load(p, map_location="cpu", weights_only=False)
+            try:
+                # weights_only=False: trusted first-party research ckpts, same bytes the
+                # guide itself loads (Lightning ckpts carry callbacks/optim states that
+                # weights_only=True refuses to unpickle). CPU map, no exec of model code.
+                obj = torch.load(p, map_location="cpu", weights_only=False)
+            except (ImportError, ModuleNotFoundError) as e:
+                # names the missing dep (e.g. lightning) instead of wiping the log
+                print(f"[torch] {name}: LOAD-NEEDS-DEP {type(e).__name__}: {e}", flush=True)
+                log["torch"][name] = {"load_needs_dep": f"{type(e).__name__}: {e}"[:300]}
+                continue
             sd = obj.get("state_dict", obj) if isinstance(obj, dict) else obj
             top_keys = list(obj.keys())[:10] if isinstance(obj, dict) else [type(obj).__name__]
             # recurse: Lightning ckpts nest tensors under state_dict / callbacks / optim states
@@ -102,9 +113,6 @@ def main():
                                   "top_keys": top_keys,
                                   "state_dict_len": len(sd) if isinstance(sd, dict) else None}
             print(f"[torch] {name}: tensors={n_tensors} params={params}", flush=True)
-    except ImportError:
-        log["torch"] = {"skipped": "torch not installed in this job"}
-        print("[torch] skipped (torch not installed)", flush=True)
     with open(OUT, "w") as f:
         json.dump(log, f, indent=2)
     print(f"[done] wrote {OUT} ({os.path.getsize(OUT)} bytes). Attach this file back to scratch; do NOT commit checkpoints/.", flush=True)
