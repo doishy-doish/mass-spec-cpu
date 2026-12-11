@@ -119,7 +119,7 @@ def main() -> int:
     Y = np.array([r[2] for r in rows], dtype=np.int32)
     G = np.array([r[0] for r in rows])
     oof = np.zeros(len(rows))
-    gkf = GroupKFold(n_splits=4)
+    gkf = GroupKFold(n_splits=5)
     for tr, va in gkf.split(X, Y, G):
         gtr = [int((G[tr] == g).sum()) for g in np.unique(G[tr])]
         gva = [int((G[va] == g).sum()) for g in np.unique(G[va])]
