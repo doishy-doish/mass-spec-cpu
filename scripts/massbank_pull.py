@@ -182,7 +182,7 @@ def main() -> int:
                      key=lambda c: -(c.get("count") or 0))
     picked, run = [], 0
     for c in classes:
-        if len(picked) >= 15 or run >= max(a.target * 10, 40000):
+        if len(picked) >= 15:
             break
         nm = c.get("name")
         if not nm:
