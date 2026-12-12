@@ -1,0 +1,223 @@
+STARTED mask=cross shard=0
+ENGINE-UP ok=True size=11960416 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=31 memavail_mb=14894
+LOAD-DONE rows=3000
+PHASE load rss_mb=115 memavail_mb=14841
+PHASE split rss_mb=120 memavail_mb=14842
+PHASE skeys rss_mb=120 memavail_mb=14842
+PHASE select rss_mb=127 memavail_mb=14832
+LEAKAUDIT truths=200 skeyset=200 cand=180 pool=198 libspec=200 libmeta=0 subspec=200 submeta=0
+LEAKROW ABFCFCPCGMHSRX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ACWBQPMHZXGDFX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AEKQMJRJRAHOAP skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AGOYDEPGAOXOCK skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AHLBNYSZXLDEJQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AHOUBRCZNHFOSL skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AKTGKEBIBGSCLD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AOMUHOFOVNGZAN skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ASLWPAWFJZFCKF skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AUTOLBMXDDTRRT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BFSZJLBDHMMCAH skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BGEBZHIAGXMEMV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BHAAPTBBJKJZER skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BHMBVRSPMRCCGG skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BLFLLBZGZJTVJG skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BUGYDGFZZOZRHP skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BYPFEZZEUUWMEJ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CCLQKVKJOGVQLU skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CFRPSFYHXJZSBI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CHIFOSRWCNZCFN skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CHMBIJAOCISYEW skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CKTSBUTUHBMZGZ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CMEWLCATCRTSGF skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CWKFPEBMTGKLKX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CZZZABOKJQXEBO skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DBWQSCSXHFNTMO skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DEDOPGXGGQYYMW skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DFWFIQKMSFGDCQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DKMFBWQBDIGMHM skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DOMXUEMWDBAQBQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DRBBFCLWYRJSJZ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DRLFMBDRBRZALE skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW DSRNRYQBBJQVCW skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW FMGSKLZLMKYGDP skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW FOXFZRUHNHCZPX skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW FOYHNROGBXVLLX skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW FQNKTJPBXAZUGC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GCKMFJBGXUYNAG skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GFNANZIMVAIWHM skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GJPICJJJRGTNOD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GMZVRMREEHBGGF skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GNBHRKFJIUUOQI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GNOIPBMMFNIUFM skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GUNURVWAJRRUAV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GWVUTNGDMGTPFE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW GZUITABIAKMVPG skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW HODZDDDNGRLGSI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW HOMGKSMUEGBAAB skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW HXNFUBHNUDHIGC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW HYBRYAPKQCZIAE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW HZRSNVGNWUDEFX skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW IDGRYIRJIFKTAN skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW IISBACLAFKSPIT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW INOGLHRUEYDAHX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW IQPNAANSBPBGFQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW IVBHGBMCVLDMKU skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JBSCUHKPLGKXKH skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JCICIFOYVSPMHG skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JDSHMPZPIAZGSV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JFZHPFOXAAIUMB skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JLKIGFTWXXRPMT skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW JLSKPBDKNIXMBS skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JLYFCTQDENRSOL skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW JNMRHUJNCSQMMB skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JPUKWEQWGBDDQB skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JRLGPAXAGHMNOL skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JTVPZMFULRWINT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JVGWNJLSTCQSCZ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW JZUFKLXOESDKRF skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW KDCGOANMDULRCW skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW KLLGGGQNRTVBSU skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW KNHUKKLJHYUCFP skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW KVBGVZZKJNLNJU skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW KXNXWINFSDKMHD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW LDBTVAXGKYIFHO skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW LEZWWPYKPKIXLL skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW LINOMUASTDIRTM skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW LKQLRGMMMAHREN skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW LLWADFLAOKUBDR skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW LRSASMSXMSNRBT skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MAEIEVLCKWDQJH skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MDQKYGOECVSPIW skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MEHHPFQKXOUFFV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW METKIMKYRPQLGS skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MEZZCSHVIGVWFI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MHKLKWCYGIBEQF skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MHWLWQUZZRMNGJ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MKXZASYAUGDDCJ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MLBHFBKZUPLWBD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MMOXZBCLCQITDF skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW MNFZZNNFORDXSV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MQOBSOSZFYZQOK skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MRWXACSTFXYYMV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NHUHCSRWZMLRLA skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NIQCNGHVCWTJSM skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NJDBZBVQIMZWPP skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NTHXOOBQLCIOLC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NTJOBXMMWNYJFB skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NUFNQYOELLVIPL skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NWBJYWHLCVSVIJ skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW NWUWYYSKZYIQAE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NWWZPOKUUAIXIW skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW NZHUXMZTSSZXSB skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW OCAPBUJLXMYKEJ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW OMNKZBIFPJNNIO skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW OPXLLQIJSORQAM skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW OROGSEYTTFOCAN skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW OUSYWCQYMPDAEO skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW OYHQOLUKZRVURQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW OYYDSUSKLWTMMQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW OZGNYLLQHRPOBR skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW PHMHHVKFXZNTKU skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW PHVGLTMQBUFIQQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW PMZDQRJGMBOQBF skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW PNVNVHUZROJLTJ skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW PQDRCVHHJPMGKO skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW PUYXTUJWRLOUCW skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW PWWVAXIEGOYWEE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW PXGPLTODNUVGFL skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW PXWUKZGIHQRDHL skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QAIPRVGONGVQAS skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QEVHRUUCFGRFIF skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QHMTXANCGGJZRX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QMLVECGLEOSESV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QNPPIKMBCJUUTG skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QRUDEWIWKLJBPS skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QRYFCNPYGUORTK skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QUCQEUCGKKTEBI skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW QZXATCCPQKOEIH skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RHDVQZWCBQXOJW skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RLFWWDJHLFCNIJ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RONZAEMNMFQXRA skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RQVYBGPQFYCBGX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RXCPQSJAVKGONC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RXPQRKFMDQNODS skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RZILCCPWPBTYDO skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW RZPAKFUAFGMUPI skeyset=1 cand=1 pool=0 lib=spec:2 sub=spec:2
+LEAKROW SAOKZLXYCUGLFA skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SDUQYLNIPVEERB skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SEEPANYCNGTZFQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SEGLCEQVOFDUPX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SEOVTRFCIGRIMH skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW SGUAFYQXFOLMHL skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SHGAZHPCJJPHSC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SMYMJHWAQXWPDB skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW SNPPWIUOZRMYNY skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SODJJEXAWOSSON skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW STQGQHZAVUOBTE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SZRPDCCEHVWOJX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW TTWJBBZEZQICBI skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW TXCGAZHTZHNUAI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW UEALKTCRMBVTFN skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW USSIQXCVUWKGNF skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW UUFAJPMQSFXDFR skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VAYOSLLFUXYJDT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VCCRNZQBSJXYJD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VHYCDWMUTMEGQY skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VHYFNPMBLIVWCW skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW VIKNJXKGJWUCNN skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VSZGPKBBMSAYNT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VYUUPUMKBLIKJV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VYVKHNNGDFVQGA skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WBHHMMIMDMUBKC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WDQFELCEOPFLCZ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WIGIZIANZCJQQY skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WJZSZXCWMATYFX skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WNLRTRBMVRJNCN skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WPALTCMYPARVNV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WVQBLGZPHOPPFO skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW WYEHFWKAOXOVJD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WZCQRUWWHSTZEM skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WZJZMXBKUWKXTQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XADCESSVHJOZHK skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XMIIGOLPHOKFCH skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XOAAWQZATWQOTB skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XPOQHMRABVBWPR skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XQSPYNMVSIKCOC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XQZXYNRDCRIARQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XUKUURHRXDUEBC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW YASYVMFAVPKPKE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW YFGYUFNIOHWBOB skeyset=1 cand=0 pool=1 lib=spec:3 sub=spec:3
+LEAKROW YGCFIWIQZPHFLU skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW YPZRWBKMTBYPTK skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW YQIXRXMOJFQVBV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW YWTYJOPNNQFBPC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZAIPMKNFIOOWCQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZBRHTUMWSDPCMI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZETBBVYSBABLHL skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZEWQUBUPAILYHI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZFMITUMMTDLWHR skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZFQMTVNLDNXRNQ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZHBVYDMSPDDAKE skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZJTJUVIJVLLGSP skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZMJGSOSNSPKHNH skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZNKNVJGSYJFDHT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZOXBWJMCXHTKNU skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZQEIXNIJLIKNTD skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW ZRKZFNZPJKEWPC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZYZCGGRZINLQBL skeyset=1 cand=1 pool=0 lib=spec:2 sub=spec:2
+LEAKROW ZZMVLMVFYMGSMY skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+PHASE preload rss_mb=132 memavail_mb=14812
+PRECOMPUTE-DONE queries=200
+QUERY done=20 of=200
+QUERY done=40 of=200
+QUERY done=60 of=200
+QUERY done=80 of=200
+QUERY done=100 of=200
+QUERY done=120 of=200
+QUERY done=140 of=200
+QUERY done=160 of=200
+QUERY done=180 of=200
+PHASE subscore rss_mb=132 memavail_mb=14821
+PHASE write rss_mb=133 memavail_mb=14820
+DONE n=184
