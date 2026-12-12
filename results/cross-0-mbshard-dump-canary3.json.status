@@ -1,0 +1,75 @@
+STARTED mask=cross shard=0
+ENGINE-UP ok=True size=11960416 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=37 memavail_mb=14363
+PHASE load rss_mb=6404 memavail_mb=8426
+PHASE split rss_mb=6572 memavail_mb=8241
+PHASE skeys rss_mb=6597 memavail_mb=8210
+PHASE select rss_mb=7317 memavail_mb=7274
+LEAKAUDIT truths=52 skeyset=52 cand=52 pool=9 libspec=52 libmeta=0 subspec=52 submeta=0
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW AKWHKGVABRXHGP skeyset=1 cand=1 pool=0 lib=spec:16 sub=spec:16
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW BBQOTTNVWRZLMF skeyset=1 cand=1 pool=0 lib=spec:11 sub=spec:11
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=spec:13 sub=spec:13
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=spec:13 sub=spec:13
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=spec:13 sub=spec:13
+LEAKROW BUUUQNOITONFLF skeyset=1 cand=1 pool=0 lib=spec:13 sub=spec:13
+LEAKROW FFIYWQRJIFLOSB skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW FFIYWQRJIFLOSB skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=spec:21 sub=spec:21
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=spec:21 sub=spec:21
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=spec:21 sub=spec:21
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=spec:21 sub=spec:21
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=spec:21 sub=spec:21
+LEAKROW HOBVBXOUTNYZTO skeyset=1 cand=1 pool=0 lib=spec:21 sub=spec:21
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW IOIGMLWJCNCLJN skeyset=1 cand=1 pool=1 lib=spec:28 sub=spec:28
+LEAKROW NWHYKHJKAYMMRY skeyset=1 cand=1 pool=0 lib=spec:12 sub=spec:12
+LEAKROW NWHYKHJKAYMMRY skeyset=1 cand=1 pool=0 lib=spec:12 sub=spec:12
+LEAKROW NWHYKHJKAYMMRY skeyset=1 cand=1 pool=0 lib=spec:12 sub=spec:12
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW RGLWIKOAFJEUSH skeyset=1 cand=1 pool=0 lib=spec:27 sub=spec:27
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW WKLZTFYCKUZSFL skeyset=1 cand=1 pool=0 lib=spec:9 sub=spec:9
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=spec:26 sub=spec:26
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=spec:26 sub=spec:26
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=spec:26 sub=spec:26
+LEAKROW XLHYPNVVMRBSPK skeyset=1 cand=1 pool=0 lib=spec:26 sub=spec:26
+PHASE preload rss_mb=7317 memavail_mb=7274
+PRECOMPUTE-DONE queries=52
+QUERY done=5 of=52
+QUERY done=10 of=52
+QUERY done=15 of=52
+QUERY done=20 of=52
+QUERY done=25 of=52
+QUERY done=30 of=52
+QUERY done=35 of=52
+QUERY done=40 of=52
+QUERY done=45 of=52
+QUERY done=50 of=52
+PHASE subscore rss_mb=50 memavail_mb=7807
+PHASE write rss_mb=92 memavail_mb=7776
+DONE n=52
