@@ -58,7 +58,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--features", default=None)
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--rounds", type=int, default=500)
     a = ap.parse_args()
 
