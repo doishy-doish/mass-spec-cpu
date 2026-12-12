@@ -1609,6 +1609,55 @@ def main() -> None:
                    formula_ppm=float(a.formula_ppm or 0.0),
                    fppm_masses=_fppm_masses, fppm_idx=_fppm_idx,
                    shard=a.shard, variants=VARIANTS)
+    # INPUT-ABLATION LADDER (M2559av, eval-only): suffix riders mask query
+    # inputs at the _SE level (pools/qnm/neutrals already fixed from true
+    # values above, so each rung measures RANKING signal only, one variable
+    # per run). Riders: ablNoCE / ablNoadduct / ablMzonly / ablMs2only /
+    # ablPreconly / ablTop3. No rider = legacy-identical no-op.
+    _sfxabl = str(getattr(a, "out_suffix", "") or "")
+    _abl = None
+    for _tag in ("ablNoCE", "ablNoadduct", "ablMzonly", "ablMs2only",
+                 "ablPreconly", "ablTop3"):
+        if _tag in _sfxabl:
+            if _abl is not None:
+                raise SystemExit("ABLATION-MISUSE: one rung per run (got "
+                                 + _abl + " + " + _tag + ")")
+            _abl = _tag
+    if _abl is not None:
+        _ablset = set(int(qi) for qi in queries)
+        if _abl == "ablNoCE":
+            for _qi in _ablset:
+                _SE["qce"][_qi] = None
+        elif _abl == "ablNoadduct":
+            for _qi in _ablset:
+                _SE["qadduct"][_qi] = "[M+H]+"
+        elif _abl == "ablMzonly":
+            for _qi in _ablset:
+                try:
+                    _abln = len(_SE["qmzs"].get(_qi) or [])
+                except TypeError:
+                    _abln = 0
+                if _abln == 0:
+                    try:
+                        _abln = len(_SE["qints"].get(_qi) or [])
+                    except TypeError:
+                        _abln = 0
+                _SE["qints"][_qi] = [1.0] * _abln
+        elif _abl == "ablMs2only":
+            for _qi in _ablset:
+                _SE["qprec"][_qi] = 400.0
+        elif _abl == "ablPreconly":
+            for _qi in _ablset:
+                _SE["qmzs"][_qi] = []
+                _SE["qints"][_qi] = []
+        elif _abl == "ablTop3":
+            for _qi in _ablset:
+                _pairs = sorted(zip(list(_SE["qmzs"].get(_qi) or []),
+                                    list(_SE["qints"].get(_qi) or [])),
+                                key=lambda t: t[1], reverse=True)[:3]
+                _SE["qmzs"][_qi] = [p[0] for p in _pairs]
+                _SE["qints"][_qi] = [p[1] for p in _pairs]
+        print("ABLATION rung=" + _abl + " queries=" + str(len(_ablset)), flush=True)
     # two-phase selection first: workers pick keys (engine-free pure numpy).
     tasks = [(i, int(qi), len(queries)) for i, qi in enumerate(queries)]
     if a.jobs > 1 and len(tasks) > 1:
