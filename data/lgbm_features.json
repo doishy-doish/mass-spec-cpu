@@ -1,1 +1,1 @@
-["lib", "stein", "mass", "cleav", "fp", "entw", "gate", "analog", "bin", "ent", "frag", "hung", "ibn", "ibncos", "ibnent", "libce", "motif", "qadslot", "qbpeak", "qinstfam", "qinstknown", "qion", "tree", "covmax", "covmargin", "libxcov", "cleavxnocov"]
+["mass", "cleav", "fp", "entw", "gate", "analog", "hung", "motif", "qadslot", "qbpeak", "qinstfam", "qinstknown", "qion", "tree"]
