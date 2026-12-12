@@ -182,7 +182,7 @@ def main() -> int:
                      key=lambda c: -(c.get("count") or 0))
     picked, run = [], 0
     for c in classes:
-        if run >= a.target or len(picked) >= 40:
+        if len(picked) >= 15 or run >= max(a.target * 10, 40000):
             break
         nm = c.get("name")
         if not nm:
@@ -276,7 +276,9 @@ def main() -> int:
         met["overlap_note"] = ("train.parquet absent: no InChIKey dedup; "
                                "instrument novelty is the guard")
 
-    rows = rows[:a.max]
+    # N5b-b: prioritize multi-instrument keys in max-cut (novel transfer supervision first).
+    multi_keys = set(k for k, lst in grouped.items() if len(set(str(r["instrument_type"]).strip() for r in lst)) >= 2)
+    rows = sorted(rows, key=lambda r: (0 if r["inchikey14"] in multi_keys else 1, r["_acc"]))[:a.max]
     met["kept_rows"] = len(rows)
     if not rows:
         met["fatal"] = "zero rows survive"
