@@ -307,7 +307,8 @@ jobs:
         run: |
           mkdir -p scratch/pairs
           for f in results/*dump*.json; do [ -e "$f" ] || continue; node scripts/scramble.mjs decrypt "$f" --out "scratch/pairs/$(basename $f)"; done
-          PYTHONPATH=src python scripts/train_lgbm.py --glob 'scratch/pairs/*.json' --out results/train-lgbm.json --model data/lgbm_model.txt --features data/lgbm_features.json
+          GLOB='scratch/pairs/*.json'; if [ "${{ inputs.suffix }}" = "-train-pb-only" ]; then GLOB='scratch/pairs/cross-0-dump27mix.json'; fi; if [ "${{ inputs.suffix }}" = "-train-t2-only" ]; then GLOB='scratch/pairs/class2-0-t2-dump22-noslim.json'; fi
+          PYTHONPATH=src python scripts/train_lgbm.py --glob "$GLOB" --out results/train-lgbm.json --model data/lgbm_model.txt --features data/lgbm_features.json
       - name: "upload lgbm weights artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'train-lgbm' }}
         uses: actions/upload-artifact@v7
