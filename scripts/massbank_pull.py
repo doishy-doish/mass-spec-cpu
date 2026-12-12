@@ -268,8 +268,18 @@ def main() -> int:
     if train_keys is not None:
         met["train_key_count"] = len(train_keys)
         before = len(rows)
-        rows = [r for r in rows if r["inchikey14"] not in train_keys]
+        # N5b-e: strict molecule-novelty kills every multi-instrument key
+        # (train holds 275k keys). Keep multi-instrument molecules even when
+        # the key overlaps train — the SPECTRA are still novel rows (different
+        # instrument/accession), which is the transfer supervision. Drop only
+        # singleton keys that overlap train. Honesty for eval comes from
+        # spectrum-level holdout + cross-instrument truth, recorded below.
+        multi_keep = set(k for k, lst in grouped.items() if len(set(str(r["instrument_type"]).strip() for r in lst)) >= 2)
+        kept_multi_overlap = sum(1 for r in rows if r["inchikey14"] in multi_keep and r["inchikey14"] in train_keys)
+        rows = [r for r in rows if (r["inchikey14"] not in train_keys) or (r["inchikey14"] in multi_keep)]
         met["drop_train_overlap"] = before - len(rows)
+        met["kept_multi_overlap_rows"] = kept_multi_overlap
+        met["multi_keep_keys"] = len(multi_keep)
     else:
         met["train_parquet"] = None
         met["drop_train_overlap"] = 0
