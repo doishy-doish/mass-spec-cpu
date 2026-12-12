@@ -223,8 +223,8 @@ def main() -> int:
                                  "kept": kept})
         print("class %-40s fetched=%5d kept=%5d total=%5d"
               % (nm[:40], len(recs), kept, len(rows)), flush=True)
-        if len(rows) >= a.target * 2:
-            break
+        # N5b-c: no early break — fetch all picked classes for instrument diversity.
+        # Final max-cut with multi-first ordering bounds the shard.
     met["fetched_accessions"] = len(seen_acc)
     met["parsed_rows"] = len(rows)
 
