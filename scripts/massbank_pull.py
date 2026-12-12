@@ -304,8 +304,9 @@ def main() -> int:
     met["instruments"] = dict(Counter(r["instrument_type"]
                                       for r in rows).most_common(12))
     met["adducts"] = dict(Counter(r["adduct"] for r in rows).most_common(8))
-    ces = [r["collision_energy_ev"] for r in rows]
-    met["ce_min"], met["ce_max"] = min(ces), max(ces)
+    ces = [c for c in (r["collision_energy_ev"] for r in rows) if c is not None]
+    met["ce_min"] = min(ces) if ces else None
+    met["ce_max"] = max(ces) if ces else None
     met["provenance"] = [{"acc": r["_acc"], "splash": r["_splash"],
                           "key14": r["inchikey14"],
                           "license": r["_license"]} for r in rows[:50]]
