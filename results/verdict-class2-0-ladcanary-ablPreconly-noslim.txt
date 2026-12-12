@@ -1,0 +1,2 @@
+GREEN
+results/class2-0-ladcanary-ablPreconly-noslim.json engine=rust n=10 mrr=0.0067 lib=0.0067 analog=0.0067 stein=0.0067 mass=0.0077 cleav=0.0067 fp=0.0500 entw=0.0067 lgbmb=0.0077 zw=0.0067 swap=0.700 pure=0.0077 libce=0.0067 ent=0.0067 gate=0.0067 tani_top1=0.1334 tani_best=0.3175 tani_med=0.2407 tani_hit08=0.1000 tani_shuf=0.2370 qhit_lib=0000100000 qhit_z=0000100000
