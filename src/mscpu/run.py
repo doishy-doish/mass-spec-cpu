@@ -1633,13 +1633,15 @@ def main() -> None:
                 _SE["qadduct"][_qi] = "[M+H]+"
         elif _abl == "ablMzonly":
             for _qi in _ablset:
+                _m = _SE["qmzs"].get(_qi)
                 try:
-                    _abln = len(_SE["qmzs"].get(_qi) or [])
+                    _abln = len(_m) if _m is not None else 0
                 except TypeError:
                     _abln = 0
                 if _abln == 0:
+                    _iq = _SE["qints"].get(_qi)
                     try:
-                        _abln = len(_SE["qints"].get(_qi) or [])
+                        _abln = len(_iq) if _iq is not None else 0
                     except TypeError:
                         _abln = 0
                 _SE["qints"][_qi] = [1.0] * _abln
@@ -1652,8 +1654,10 @@ def main() -> None:
                 _SE["qints"][_qi] = []
         elif _abl == "ablTop3":
             for _qi in _ablset:
-                _pairs = sorted(zip(list(_SE["qmzs"].get(_qi) or []),
-                                    list(_SE["qints"].get(_qi) or [])),
+                _mq = _SE["qmzs"].get(_qi)
+                _iq = _SE["qints"].get(_qi)
+                _pairs = sorted(zip(list(_mq) if _mq is not None else [],
+                                    list(_iq) if _iq is not None else []),
                                 key=lambda t: t[1], reverse=True)[:3]
                 _SE["qmzs"][_qi] = [p[0] for p in _pairs]
                 _SE["qints"][_qi] = [p[1] for p in _pairs]
