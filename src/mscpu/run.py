@@ -1113,6 +1113,17 @@ def main() -> None:
                 a.recall_topk = float(_m.group(1))
             except Exception:
                 pass
+    # SEED-RIDER (M2559b18, 25-input cap: workflow is at 25 inputs, no new flag;
+    # seed<N> in suffix overrides --seed so held-out xinst evals get a disjoint
+    # RNG stream without a workflow change; post-hoc qidx overlap must read 0
+    # before any train/eval claim, Q1f precedent).
+    import re as _re2
+    _sm = _re2.search(r"seed(\d+)", str(a.out_suffix or ""))
+    if _sm:
+        try:
+            a.seed = int(_sm.group(1))
+        except Exception:
+            pass
     # 25-input cap: Q3b/Q7 flags ride the suffix (no new workflow inputs, M235).
     if "molrrf" in (a.out_suffix or ""):
         try:
