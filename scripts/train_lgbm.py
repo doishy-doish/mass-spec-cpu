@@ -21,7 +21,11 @@ import sys
 # Fusion/ranked lists are outcomes, not features. Hand-set stumps excluded so
 # the ranker learns from channels, not from our own heuristics (no circularity).
 EXCLUDE = {"z", "rrf", "cascade", "router", "zw", "rrfw", "rrfb", "binw",
-           "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf"}
+           "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf",
+           "lib", "stein", "mass", "cleav", "fp", "entw", "gate", "analog",
+           "ent", "frag", "hung", "libce", "motif", "qadslot", "qbpeak",
+           "qinstfam", "qinstknown", "qion", "tree", "covmax", "covmargin",
+           "libxcov", "cleavxnocov"}  # V2 4ch marker-only: keep ibn/ibnent/ibncos/bin
 CORE = ["lib", "stein", "mass", "cleav", "fp", "entw", "gate"]
 DERIVED = ["covmax", "covmargin", "libxcov", "cleavxnocov"]
 
@@ -58,7 +62,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--features", default=None)
-    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rounds", type=int, default=500)
     a = ap.parse_args()
 
