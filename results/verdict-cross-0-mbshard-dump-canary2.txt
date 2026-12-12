@@ -1,0 +1,4 @@
+INFRA
+no output file (looked for results/cross-0-mbshard-dump-canary2.json)
+sidecar started=False precompute=False sigterm=False
+host died before JSON existed - retry with backoff, do NOT revert code
