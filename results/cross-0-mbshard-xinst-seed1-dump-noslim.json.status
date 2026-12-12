@@ -1,0 +1,73 @@
+STARTED mask=cross shard=0
+ENGINE-UP ok=True size=11960416 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=31 memavail_mb=14966
+LOAD-DONE rows=3000
+PHASE load rss_mb=115 memavail_mb=14913
+PHASE split rss_mb=120 memavail_mb=14915
+PHASE skeys rss_mb=120 memavail_mb=14921
+PHASE select rss_mb=123 memavail_mb=14913
+LEAKAUDIT truths=50 skeyset=50 cand=45 pool=49 libspec=50 libmeta=0 subspec=50 submeta=0
+LEAKROW AKUJBENLRBOFTD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AQSQFWLMFCKKMG skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW AUMLVMKWJGCERZ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW BQJCRHHNABKAKU skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW CLQMBPJKHLGMQK skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DDLIGBOFAVUZHB skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DGEZNRSVGBDHLK skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DGFTWBUZRHAHTH skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DLAPIMGBBDILHJ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW DOIRQSBPFJWKBE skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW FZXISNSWEXTPMF skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW GZUITABIAKMVPG skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW HHJTWTPUPVQKNA skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW HOYCASTVMCEOTP skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW HQUQLFOMPYWACS skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW HYIMSNHJOBLJNT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW IISBACLAFKSPIT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW IMIDOCRTMDIQIJ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW IVENSCMCQBJAKW skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW KAJJGOCSAXKXBD skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW KPUREKXXPHOJQT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW KPYSYYIEGFHWSV skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW KYOBSHFOBAOFBF skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW LZNWYQJJBLGYLT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MBIZFBDREVRUHY skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MEASLHGILYBXFO skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MQTOSJVFKKJCRP skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MVPKIPGHRNIOPT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MYKUKUCHPMASKF skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW MYWUZJCMWCOHBA skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW NQLVQOSNDJXLKG skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW NWBJYWHLCVSVIJ skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW PXXJHWLDUBFPOL skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SECPZKHBENQXJG skeyset=1 cand=0 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SJQBHPJLLIJASD skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW SPFYMRJSYKOXGV skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW SRPXSILJHWNFMK skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW UCHDWCPVSPXUMX skeyset=1 cand=1 pool=0 lib=spec:2 sub=spec:2
+LEAKROW USAWIVMZUYOXCF skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW UVLBAPBHAHFJSY skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW UXDPXZQHTDAXOZ skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW VHRSUDSXCMQTMA skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW WBHHMMIMDMUBKC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW WCYVLAMJCQZUCR skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XCSGPAVHZFQHGE skeyset=1 cand=1 pool=1 lib=spec:3 sub=spec:3
+LEAKROW XQSPYNMVSIKCOC skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW XQVWYOYUZDUNRW skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZBRHTUMWSDPCMI skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZCGLNFAUVVHTQO skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+LEAKROW ZNKNVJGSYJFDHT skeyset=1 cand=1 pool=1 lib=spec:2 sub=spec:2
+PHASE preload rss_mb=126 memavail_mb=14900
+PRECOMPUTE-DONE queries=50
+QUERY done=5 of=50
+QUERY done=10 of=50
+QUERY done=15 of=50
+QUERY done=20 of=50
+QUERY done=25 of=50
+QUERY done=30 of=50
+QUERY done=35 of=50
+QUERY done=40 of=50
+QUERY done=45 of=50
+PHASE subscore rss_mb=126 memavail_mb=14899
+PHASE write rss_mb=127 memavail_mb=14899
+DONE n=46

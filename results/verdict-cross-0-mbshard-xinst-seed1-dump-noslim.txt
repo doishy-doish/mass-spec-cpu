@@ -1,0 +1,3 @@
+RED
+cross-blind: truth_in_union=50 — held spectra in library (strip broken)
+cross-blind mrr_lib 0.9782608695652174 >= 0.2 — blindness violated (slim store restore? use pb arm for library-known)
