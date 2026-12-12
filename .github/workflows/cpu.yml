@@ -14,7 +14,7 @@ on:
         description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, gates, boardkeymap, pool-build]
+        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, gates, boardkeymap, pool-build, massbank-build]
       shard:
         description: "shard index"
         default: "0"
@@ -115,7 +115,7 @@ jobs:
             cargo-v3-${{ runner.os }}-
       - run: pip install -r requirements.txt
       - run: pip install -r requirements-train.txt
-        if: ${{ inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
+        if: ${{ inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
       - run: mkdir -p data results
       - name: build rust engine
         run: |
@@ -152,7 +152,7 @@ jobs:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' }}
+        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' }}
         id: datacache
         uses: actions/cache@v6
         with:
@@ -160,7 +160,7 @@ jobs:
           key: casmi26-data-v1
       - name: download competition data
         id: datadl
-        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap') && steps.datacache.outputs.cache-hit != 'true') }}
+        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build') && steps.datacache.outputs.cache-hit != 'true') }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -383,10 +383,37 @@ jobs:
           git diff --cached --quiet || git commit -F /tmp/poolmsg.txt
           git pull --rebase --autostash origin main
           git push
+      - name: massbank Tier-1 pull (bounded REST slice to train-schema parquet)
+        if: ${{ inputs.task == 'massbank-build' }}
+        timeout-minutes: 30
+        run: PYTHONPATH=src python scripts/massbank_pull.py --out data/massbank-shard.parquet --metrics results/massbank-pull.json --max 3000
+      - name: "upload massbank shard artifact (M471: artifact BEFORE git)"
+        if: ${{ inputs.task == 'massbank-build' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: massbank-shard-${{ github.run_id }}
+          path: data/massbank-shard.parquet
+          if-no-files-found: error
+      - name: "upload massbank pull metrics (always)"
+        if: ${{ inputs.task == 'massbank-build' && always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: massbank-pull-${{ github.run_id }}
+          path: results/massbank-pull.json
+          if-no-files-found: warn
+      - name: commit massbank shard (Tier-1 rows for N5b retrain)
+        if: ${{ inputs.task == 'massbank-build' }}
+        run: |
+          git config user.name "mscpu"
+          git config user.email "mscpu@users.noreply.github.com"
+          git add data/massbank-shard.parquet
+          git diff --cached --quiet || git commit -m "cpu massbank-build Tier-1 shard $(date -u +%F)"
+          git pull --rebase --autostash origin main
+          git push
       - name: run mask
         if: ${{ inputs.task == 'validate' }}
         timeout-minutes: 60  # backend auto-cancels hung masks; no manual deadman kills
-        run: PYTHONPATH=src python -m mscpu.run --data data/train.parquet --mask "${{ inputs.mask }}" --n "${{ inputs.n }}" --rust-bin rust-bitvec/target/release/binvec --shard "${{ inputs.shard }}" --shards "${{ inputs.shards }}" --jobs "${{ inputs.jobs }}" --out-suffix="${{ inputs.suffix }}" --wl "${{ inputs.wl }}" --wa "${{ inputs.wa }}" --wf "${{ inputs.wf }}" --rl "${{ inputs.rl }}" --ra "${{ inputs.ra }}" --rf "${{ inputs.rf }}" --casc-z "${{ inputs.casc-z }}" --rout-lib "${{ inputs.rout-lib }}" --rout-bin "${{ inputs.rout-bin }}" --rout-binw "${{ inputs.rout-binw }}" --inst-bonus "${{ inputs.inst-bonus }}" --adduct-retry "${{ inputs.adduct-retry }}" --mass-replace "${{ inputs.mass-replace }}" --recall-topk 0 --arm "${{ inputs.arm }}" --funnel-off "${{ inputs.funnel-off }}" --sword-prec "${{ inputs.sword-prec }}" --erun "${{ inputs.erun }}" --slim-dir "data/slim" --loss-gate "${{ inputs.loss-gate }}" --formula-ppm 0 --mol-rrf 0 --tta 0 --out results/${{ inputs.mask }}-${{ inputs.shard }}.json
+        run: PYTHONPATH=src python -m mscpu.run --data $(if [[ "${{ inputs.suffix }}" == *"mbshard"* ]]; then echo data/massbank-shard.parquet; else echo data/train.parquet; fi) --mask "${{ inputs.mask }}" --n "${{ inputs.n }}" --rust-bin rust-bitvec/target/release/binvec --shard "${{ inputs.shard }}" --shards "${{ inputs.shards }}" --jobs "${{ inputs.jobs }}" --out-suffix="${{ inputs.suffix }}" --wl "${{ inputs.wl }}" --wa "${{ inputs.wa }}" --wf "${{ inputs.wf }}" --rl "${{ inputs.rl }}" --ra "${{ inputs.ra }}" --rf "${{ inputs.rf }}" --casc-z "${{ inputs.casc-z }}" --rout-lib "${{ inputs.rout-lib }}" --rout-bin "${{ inputs.rout-bin }}" --rout-binw "${{ inputs.rout-binw }}" --inst-bonus "${{ inputs.inst-bonus }}" --adduct-retry "${{ inputs.adduct-retry }}" --mass-replace "${{ inputs.mass-replace }}" --recall-topk 0 --arm "${{ inputs.arm }}" --funnel-off "${{ inputs.funnel-off }}" --sword-prec "${{ inputs.sword-prec }}" --erun "${{ inputs.erun }}" --slim-dir "data/slim" --loss-gate "${{ inputs.loss-gate }}" --formula-ppm 0 --mol-rrf 0 --tta 0 --out results/${{ inputs.mask }}-${{ inputs.shard }}.json
       - name: smart probe (GREEN / RED / INFRA — never ships blind, never cries code-bug on host death)
         if: ${{ always() && inputs.task == 'validate' }}
         env:
