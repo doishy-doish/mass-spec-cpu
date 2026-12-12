@@ -1,0 +1,9 @@
+RED
+no output file (looked for results/class2-0-ladt2ablTop3-noslim.json)
+sidecar started=True precompute=False sigterm=False
+crash hook fired before JSON existed - deterministic exception, do NOT retry blindly, fix the cause
+    _pairs = sorted(zip(list(_SE["qmzs"].get(_qi) or []),
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: The truth value of an array with more than one element is ambiguous. Use a.any() or a.all()
+
+CRASH-PHASE skeys rss_mb=8777 memavail_mb=6254
