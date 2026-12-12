@@ -1,8 +1,10 @@
 """Tier-1 MassBank pull (N5b, M2559av): bounded REST slice -> train-schema parquet.
 
 Reads MassBank v3 records (ms_type=MS2) via the public REST backend, keeps
-rows with complete fields (precursor m/z + adduct type, single-value CE,
->=5 peaks, instrument type, SMILES + InChIKey), dedups by InChIKey14
+rows with precursor m/z, adduct type, >=5 peaks, instrument type, SMILES
++ InChIKey (CE optional: single-value when present else None -- ladder
+rung ablNoCE lands on baseline, so requiring CE starved the pull),
+dedups by InChIKey14
 within-pull and against data/train.parquet when present (strict: any train
 overlap is dropped and counted), and writes a train.parquet-compatible
 shard + provenance metrics.
@@ -82,8 +84,10 @@ def parse_record(r):
         if not str(inst).strip():
             return None, "no-instrument"
         ce = ce_single(ms.get("subtags"))
-        if ce is None:
-            return None, "no-single-ce"
+        # CE optional (M2559av revision of Q2b spec): ladder rung ablNoCE
+        # lands exactly on baseline (t2 0.99 = 0.99), so CE carries no
+        # ranking signal; requiring it starved the pull (34,999 drops).
+        # SWORD CE-band cuts are off by default; key2ce skips Nones.
         foc = subtag_dict((r.get("mass_spectrometry") or {}).get(
             "focused_ion"))
         try:
