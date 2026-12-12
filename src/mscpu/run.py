@@ -1297,6 +1297,9 @@ def main() -> None:
         library, queries, _held = V.split_class3(T, pool, a.n, a.seed, phonebook=_pb)
     else:
         library, queries, _held = V.split_cross_instrument(T, pool, a.n, a.seed, phonebook=_pb)
+    # N5b xinst override (suffix-riding, default path untouched; 2026-12-12).
+    if "-xinst" in str(getattr(a, "out_suffix", "") or ""):
+        library, queries, _held = V.split_shard_xinstrument(T, pool, a.n, a.seed, phonebook=True)
     _audit_phase("split")
     # one structs round trip: neutrals for the pool + qnm per query.
     # Slim path: neutrals ship IN the store (builder ran structs once), so
