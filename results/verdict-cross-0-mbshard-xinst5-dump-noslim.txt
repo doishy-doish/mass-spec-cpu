@@ -1,0 +1,4 @@
+RED
+n too small (0 < min(10,5)) — queries never ran
+pools empty — candidate pool never built
+dump suffix but no pairs collected — dump_scores wiring broken (engine scores missing?)
