@@ -128,3 +128,47 @@ def split_cross_instrument(T: dict, pool_idx, n_struct: int = 400, seed: int = 0
         heldset = set(held)
         library = [i for i in range(len(allk)) if str(allk[i]) not in heldset]
     return library, qrows, sorted(held)
+
+
+def split_shard_xinstrument(T, pool_idx, n_queries=5, seed=0, phonebook=True):
+    """N5b same-molecule cross-instrument pairs (additive, 2026-12-12).
+
+    Held molecules are novel vs pool by construction (caller passes a shard
+    table already deduped vs train). Query = first spectrum of instrument A
+    (alphabetically first), truth = first spectrum of instrument B (second).
+    Library keeps truth staged when phonebook=True (all rows), else held
+    keys are stripped (all-negative control). Deterministic: eligible keys
+    sorted, RNG stream identical shape to other splits.
+    """
+    rng = np.random.default_rng(seed)
+    allk = nh.asarray_str(T["key14"])
+    try:
+        insts = nh.aslist(T["instrument"])
+    except Exception:
+        insts = list(T.get("instrument", []))
+    by_key = {}
+    for i, k in enumerate(allk):
+        kk = str(k)
+        iv = str(insts[int(i)]).strip() if i < len(insts) else ""
+        d = by_key.setdefault(kk, {})
+        d.setdefault(iv, []).append(int(i))
+    eligible = sorted([k for k, d in by_key.items() if len([v for v in d if v]) >= 2 or len(d) >= 2])
+    # require >=2 distinct non-empty instruments; fall back to >=2 distinct raw values
+    if not eligible:
+        return [], [], []
+    held = set(list(rng.choice(eligible, size=min(n_queries, len(eligible)), replace=False)))
+    qrows = []
+    for k in sorted(held):
+        d = by_key[k]
+        ivs = sorted([v for v in d.keys() if v])
+        if len(ivs) < 2:
+            ivs = sorted(d.keys())
+        if len(ivs) < 2:
+            continue
+        qrows.append(int(d[ivs[0]][0]))
+    if phonebook:
+        library = list(range(len(allk)))
+    else:
+        heldset = set(held)
+        library = [i for i in range(len(allk)) if str(allk[i]) not in heldset]
+    return library, qrows, sorted(held)
