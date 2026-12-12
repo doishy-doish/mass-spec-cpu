@@ -27,9 +27,6 @@ on:
       suffix:
         description: "output filename suffix, e.g. -furnace (probes must use one)"
         default: ""
-      train-glob:
-        description: "train pairs glob (S1 known-specialized: pb-only file vs all)"
-        default: "scratch/pairs/*.json"
       wl:
         description: "genome z weight lib"
         default: "1.0"
@@ -310,7 +307,7 @@ jobs:
         run: |
           mkdir -p scratch/pairs
           for f in results/*dump*.json; do [ -e "$f" ] || continue; node scripts/scramble.mjs decrypt "$f" --out "scratch/pairs/$(basename $f)"; done
-          PYTHONPATH=src python scripts/train_lgbm.py --glob "${{ inputs.train-glob }}" --out results/train-lgbm.json --model data/lgbm_model.txt --features data/lgbm_features.json
+          PYTHONPATH=src python scripts/train_lgbm.py --glob 'scratch/pairs/*.json' --out results/train-lgbm.json --model data/lgbm_model.txt --features data/lgbm_features.json
       - name: "upload lgbm weights artifact (M471: artifact BEFORE git)"
         if: ${{ inputs.task == 'train-lgbm' }}
         uses: actions/upload-artifact@v7
