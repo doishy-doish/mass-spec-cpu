@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/run.py", line 2559, in <module>
+    main()
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/run.py", line 1637, in main
+    _abln = len(_SE["qmzs"].get(_qi) or [])
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: The truth value of an array with more than one element is ambiguous. Use a.any() or a.all()
+
+CRASH-PHASE skeys rss_mb=8770 memavail_mb=6170
