@@ -228,15 +228,29 @@ def main() -> int:
     met["fetched_accessions"] = len(seen_acc)
     met["parsed_rows"] = len(rows)
 
-    # within-pull dedup by key14 (keep most peaks, tie -> first accession)
-    best = {}
+    # N5b revision (2026-12-12): per-key keep up to K=3 spanning distinct
+    # instruments (best-per-instrument by peak count). Single-instrument keys
+    # kept as distractors; multi-instrument keys carry cross-instrument truth.
+    grouped = {}
     for r in rows:
-        k = r["inchikey14"]
-        if (k not in best
-                or len(r["ms2_mzs"]) > len(best[k]["ms2_mzs"])):
-            best[k] = r
-    met["dup_within_pull"] = len(rows) - len(best)
-    rows = sorted(best.values(), key=lambda r: r["_acc"])
+        grouped.setdefault(r["inchikey14"], []).append(r)
+    kept = []
+    multi = 0
+    for k in sorted(grouped):
+        lst = grouped[k]
+        by_inst = {}
+        for r in lst:
+            inst = str(r["instrument_type"]).strip()
+            if inst not in by_inst or len(r["ms2_mzs"]) > len(by_inst[inst]["ms2_mzs"]):
+                by_inst[inst] = r
+        insts = sorted(by_inst)[:3]
+        if len([v for v in insts if v]) >= 2:
+            multi += 1
+        for inst in insts:
+            kept.append(by_inst[inst])
+    met["dup_within_pull"] = len(rows) - len(kept)
+    met["multinstrument_keys"] = multi
+    rows = sorted(kept, key=lambda r: r["_acc"])
 
     # train overlap (strict): drop anything already in our 374 queries
     train_keys = None
