@@ -21,7 +21,8 @@ import sys
 # Fusion/ranked lists are outcomes, not features. Hand-set stumps excluded so
 # the ranker learns from channels, not from our own heuristics (no circularity).
 EXCLUDE = {"z", "rrf", "cascade", "router", "zw", "rrfw", "rrfb", "binw",
-           "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf"}
+           "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf",
+           "tree"}  # S3 LOO rung 1 (M2559ay night): minus top R1 carrier tree (.556)
 CORE = ["lib", "stein", "mass", "cleav", "fp", "entw", "gate"]
 DERIVED = ["covmax", "covmargin", "libxcov", "cleavxnocov"]
 
@@ -42,54 +43,6 @@ def coverage_derived(lib_vals, cleav_vals):
     cleavxnocov_v = [((cleav_vals[i] if cleav_vals[i] == cleav_vals[i] else 0.0) * (1.0 - covmax)) for i in range(n)]
     return {"covmax": covmax_v, "covmargin": covmargin_v, "libxcov": libxcov_v, "cleavxnocov": cleavxnocov_v}
 
-
-
-RANKCHANNELS = ["lib", "cleav", "hung", "motif", "tree", "mass"]
-
-
-def _rank_norm(vals):
-    """1-indexed ranks, NaN-last, normalized by n. Pure; deterministic."""
-    n = len(vals)
-    idx = sorted(range(n), key=lambda j: (vals[j] != vals[j], -(vals[j] if vals[j] == vals[j] else 0.0)))
-    r = [0.0] * n
-    for rank, j in enumerate(idx, 1):
-        r[j] = rank / n
-    return r
-
-
-def rank_features(s, base_feats, ranknames, n):
-    """Phase-A additive-only per-candidate features (M2559ay): scale-free
-    ranks + normalized lib top-gap. Returns exactly ranknames keys, each
-    length n (NaN-filled when uncomputable -- LightGBM handles NaN natively,
-    so this never drops a query). Pure; no engine."""
-    out = {}
-    lv = None
-    if "libtopgap" in ranknames:
-        try:
-            v = [float(x) for x in s["lib"]]
-            lv = v if len(v) == n else None
-        except Exception:
-            lv = None
-    if lv is not None:
-        finite = [x for x in lv if x == x]
-        if finite:
-            hi = max(finite)
-            lo = min(finite)
-            span = (hi - lo) if (hi - lo) > 0 else 1.0
-            out["libtopgap"] = [((hi - x) / span) if x == x else float("nan") for x in lv]
-    for c in RANKCHANNELS:
-        name = "rank_" + c
-        if name not in ranknames:
-            continue
-        try:
-            v = [float(x) for x in s[c]]
-            out[name] = _rank_norm(v) if len(v) == n else [float("nan")] * n
-        except Exception:
-            out[name] = [float("nan")] * n
-    for name in ranknames:
-        if name not in out:
-            out[name] = [float("nan")] * n
-    return out
 
 
 def mrr_at_k(scores, labels, k=25):
@@ -146,12 +99,6 @@ def main() -> int:
     use_derived = ("lib" in base_feats and "cleav" in base_feats)
     if use_derived:
         feats = base_feats + [d for d in DERIVED if d not in base_feats]
-    # Phase-A (M2559ay): additive-only rank features; EXCLUDE/CORE/DERIVED untouched.
-    ranknames = [("rank_" + c) for c in RANKCHANNELS if c in base_feats]
-    if "lib" in base_feats:
-        ranknames = ranknames + ["libtopgap"]
-    if ranknames:
-        feats = (feats or []) + [name for name in ranknames if name not in (feats or [])]
     for fi, rec in queries:
         gid = int(rec["qi"])  # raw qi: same query across dump variants stays in one fold (M2551ag)
         if not base_feats or any(c not in rec["s"] for c in base_feats):
@@ -174,24 +121,14 @@ def main() -> int:
             if deriv is None or any(len(deriv[d]) != n for d in DERIVED):
                 dropped_channel += 1
                 continue
-        rankdict = None
-        if ranknames:
-            try:
-                rankdict = rank_features(rec["s"], base_feats, ranknames, n)
-            except Exception:
-                rankdict = None
-            if rankdict is None:
-                rankdict = {name: [float("nan")] * n for name in ranknames}
         for j in range(n):
-            if deriv is None and rankdict is None:
+            if deriv is None:
                 rows.append((gid, [float(rec["s"][c][j]) for c in base_feats], y[j]))
             else:
                 fv = []
                 for c in feats:
-                    if deriv is not None and c in deriv:
+                    if c in deriv:
                         fv.append(float(deriv[c][j]))
-                    elif rankdict is not None and c in rankdict:
-                        fv.append(float(rankdict[c][j]))
                     else:
                         fv.append(float(rec["s"][c][j]))
                 rows.append((gid, fv, y[j]))
@@ -199,7 +136,7 @@ def main() -> int:
 
     dbg_qi = sorted(set(int(rec["qi"]) for _, rec in queries))
     dbg_gid = sorted(set(fi * 1000000 + int(rec["qi"]) for fi, rec in queries))
-    metrics = {"files": len(files), "queries": len(queries), "feats": feats or [], "rankfeats": ranknames if ranknames else [],
+    metrics = {"files": len(files), "queries": len(queries), "feats": feats or [],
                "rows": len(rows), "dropped_allneg": dropped_allneg,
                "dropped_channel": dropped_channel, "accept": False,
                "dbg_distinct_qi": len(dbg_qi), "dbg_distinct_gid": len(dbg_gid),
