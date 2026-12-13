@@ -1,0 +1,27 @@
+name: kaggle-probe6
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: check dataset
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          pip install -q "kaggle>=1.6"
+          python -c "import os,json; open(os.path.expanduser('~/.kaggle.json'),'w').write(json.dumps({'username':os.environ['KAGGLE_USERNAME'],'key':os.environ['KAGGLE_KEY']}))"
+          chmod 600 ~/.kaggle.json
+          echo "===== list user ====="
+          kaggle datasets list --user andralemisquitta 2>&1 || true
+          echo "===== status ====="
+          kaggle datasets status andralemisquitta/casmi26-binvec 2>&1 || true
+          echo "===== files ====="
+          kaggle datasets files andralemisquitta/casmi26-binvec 2>&1 || true
+          echo "===== metadata ====="
+          kaggle datasets metadata andralemisquitta/casmi26-binvec -p /tmp/meta 2>&1 || true
+          ls -R /tmp/meta 2>&1 || true
