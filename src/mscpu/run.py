@@ -65,6 +65,35 @@ def consensus_list(ranked_by_variant):
     return sorted(sc, key=lambda k: -sc[k])[:25]
 
 
+# P-FUSION measurement (2026-12-13): weighted RRF over the eight shipped-path
+# members (same set/weights as predict.py P-fusion; predict is the shipping
+# vehicle, this is the paired-decision instrument). Suffix-riding ("fusev"),
+# default off: off path is byte-identical (no new keys, no new compute).
+P_FUSE_MEMBERS = ["hung", "cleav", "motif", "tree", "mass", "gate", "analog", "lgbmb"]
+P_FUSE_WEIGHTS = {"hung": 4.0, "cleav": 4.0, "motif": 2.0, "tree": 2.0,
+                  "mass": 1.0, "gate": 0.5, "analog": 2.0, "lgbmb": 0.5}
+
+
+def p_fuse_ranked(ranked_by_variant, members=None, weights=None, k=25, base=60.0):
+    """Weighted RRF 1/(base+rank) over member ranked lists. Same rule/shape as
+    predict.py P-fusion (one math, two call sites; mirror-tested equal).
+    Pure, testable; empties skipped; output capped at k."""
+    if members is None:
+        members = P_FUSE_MEMBERS
+    if weights is None:
+        weights = P_FUSE_WEIGHTS
+    sc = {}
+    for v in members:
+        w = float(weights.get(v, 1.0))
+        lst = (ranked_by_variant or {}).get(v) or []
+        seen = set()
+        for i, key in enumerate(lst):
+            if i >= 25 or not key or key in seen:
+                continue
+            seen.add(key)
+            sc[key] = sc.get(key, 0.0) + w / (base + (i + 1))
+    return sorted(sc, key=lambda kk: -sc[kk])[:k]
+
 def oracle_aggregates(z_ranks, pool_hits, recall_hits):
     """ORACLE staged-truth aggregates over per-query z truth ranks.
 
@@ -827,6 +856,9 @@ def assemble_row(out, truth, qi, row_order):
     ranked_all = out.get("ranked", {}) or {}
     row["cons"] = M.reciprocal_rank(
         truth, consensus_list({m: ranked_all.get(m, []) for m in CONS_MEMBERS}))
+    if _SE.get("fuse"):
+        row["fused"] = M.reciprocal_rank(
+            truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in P_FUSE_MEMBERS}))
     return row, ranked_z, bool(out.get("mass_swap", False))
 
 
@@ -1302,6 +1334,7 @@ def main() -> None:
     _dump = "-dump" in str(getattr(a, "out_suffix", "") or "") or bool(getattr(a, "dump_scores", 0))
     _SE["dump_pairs"] = [] if _dump else None
     _SE["stub_flags"] = _stub
+    _SE["fuse"] = ("fusev" in str(getattr(a, "out_suffix", "") or ""))  # P-fusion measurement (suffix-riding, default off; no new workflow inputs)
     if a.mask == "class2":
         library, queries, _held = V.split_class2(T, pool, a.n, a.seed, phonebook=_pb)
     elif a.mask == "class3":
@@ -2334,13 +2367,14 @@ def main() -> None:
 
     _audit_phase("subscore")
     preds: dict = {}
-    rrs: dict = {v: [] for v in VARIANTS + ["cons"]}
+    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else [])
+    rrs: dict = {v: [] for v in _VLIST}
     pools: list = []
     qidx: list = []
     swaps: list = []
     for qi, row, plen, ranked, line, swap in results:
         pools.append(int(plen))  # M201: searchsorted yields int64 â json can't serialize it
-        for v in VARIANTS + ["cons"]:
+        for v in _VLIST:
             rrs[v].append(row.get(v, 0.0))
         if ranked is not None:
             preds[str(qi)] = ranked
@@ -2539,7 +2573,7 @@ def main() -> None:
             "tta": bool(getattr(a, "tta", 0)),
             "formula_ppm": float(getattr(a, "formula_ppm", 0.0) or 0.0),
             "formula_gate_fed": bool(_SE.get("fppm_idx")),
-            "rrs": {v: [round(float(x), 6) for x in rrs[v]] for v in VARIANTS + ["cons"]},
+            "rrs": {v: [round(float(x), 6) for x in rrs[v]] for v in _VLIST},
             "pools": pools, "qidx": qidx, "mass_swaps": [int(s) for s in swaps],
             "qhit_lib": "".join("1" if float(x) > 0 else "0" for x in rrs["lib"]),
             "qhit_z": "".join("1" if float(x) > 0 else "0" for x in rrs["z"]),
@@ -2554,6 +2588,8 @@ def main() -> None:
             "tanimoto_shuf_top1": (_tq_s_top1 / _tq_s_n) if _tq_s_n else 0.0,
             "tanimoto_shuf_best": (_tq_s_best / _tq_s_n) if _tq_s_n else 0.0,
             "tanimoto_shuf_n": int(_tq_s_n)}
+    if _SE.get("fuse"):
+        out["mrr_fused"] = _avg(rrs.get("fused", []))
     _audit_phase("write")
     with open(out_path, "w") as f:
         json.dump(out, f)
