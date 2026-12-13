@@ -1,0 +1,18 @@
+name: kaggle-probe2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: pip install -q "kaggle>=1.6"
+      - name: dataset help
+        run: |
+          kaggle datasets create --help
+          echo "===== version ====="
+          kaggle datasets version --help
+          echo "===== init ====="
+          mkdir -p /tmp/ds && kaggle datasets init -p /tmp/ds && cat /tmp/ds/dataset-metadata.json
