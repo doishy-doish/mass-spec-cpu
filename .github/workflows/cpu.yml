@@ -152,7 +152,7 @@ jobs:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' }}
+        if: ${{ ((inputs.task == 'validate' && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'predict') || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' }}
         id: datacache
         uses: actions/cache@v6
         with:
@@ -160,7 +160,7 @@ jobs:
           key: casmi26-data-v1
       - name: download competition data
         id: datadl
-        if: ${{ ((inputs.task == 'validate' || inputs.task == 'predict') && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build') && steps.datacache.outputs.cache-hit != 'true') }}
+        if: ${{ ((inputs.task == 'validate' && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || (inputs.task == 'predict' && steps.datacache.outputs.cache-hit != 'true')) || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build') && steps.datacache.outputs.cache-hit != 'true') }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
