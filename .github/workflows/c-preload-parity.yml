@@ -1,0 +1,29 @@
+name: c-preload-parity
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "keys for parity"
+        default: "200"
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: restore slim cache
+        uses: actions/cache@v6
+        with:
+          path: data/slim
+          key: slim-store-v1
+      - name: build C
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libzstd-dev libjansson-dev
+          cc -O3 -o c-preload/cpreload c-preload/cpreload.c -lzstd -ljansson -lm
+          ls -lh c-preload/cpreload
+      - name: parity
+        run: |
+          pip install -q zstandard
+          python3 c-preload/parity.py --slim-dir data/slim --cbin ./c-preload/cpreload --n ${{ inputs.n }}
