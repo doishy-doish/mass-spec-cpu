@@ -1,0 +1,16 @@
+name: kaggle-probe4
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: pip install -q "kaggle>=1.6"
+      - name: kernel init template
+        run: |
+          mkdir -p /tmp/k && kaggle kernels init -p /tmp/k && echo "===== kernel-metadata =====" && cat /tmp/k/kernel-metadata.json
+          echo "===== kernels push help ====="
+          kaggle kernels push --help
