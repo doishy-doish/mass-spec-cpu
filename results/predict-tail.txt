@@ -55,7 +55,7 @@ m_06f339 spectra=3 guesses=25
 m_070985 spectra=1 guesses=25
 m_074e83 spectra=3 guesses=25
 m_089267 spectra=2 guesses=25
-m_08d7f1 spectra=3 guesses=25
+m_08d7f1 spectra=3 guesses=20
 m_0a8bf5 spectra=2 guesses=25
 m_0af51a spectra=1 guesses=25
 m_0c4e10 spectra=1 guesses=25
@@ -93,7 +93,7 @@ m_1de28b spectra=1 guesses=25
 m_1f86e6 spectra=4 guesses=25
 m_20b8f2 spectra=6 guesses=25
 m_20c386 spectra=2 guesses=25
-m_214040 spectra=2 guesses=25
+m_214040 spectra=2 guesses=10
 m_217b19 spectra=3 guesses=25
 m_21cd44 spectra=3 guesses=25
 m_2363c0 spectra=2 guesses=25
@@ -265,7 +265,7 @@ m_97cca9 spectra=7 guesses=25
 m_982aac spectra=3 guesses=25
 m_987cff spectra=3 guesses=25
 m_9910fd spectra=4 guesses=25
-m_997dbc spectra=2 guesses=25
+m_997dbc spectra=2 guesses=23
 m_99e777 spectra=4 guesses=25
 m_9b41d0 spectra=4 guesses=25
 m_9b8030 spectra=2 guesses=25
@@ -301,7 +301,7 @@ m_b11a90 spectra=3 guesses=25
 m_b4039c spectra=2 guesses=25
 m_b43690 spectra=3 guesses=25
 m_b51204 spectra=6 guesses=25
-m_b53b6e spectra=2 guesses=25
+m_b53b6e spectra=2 guesses=19
 m_b6b7fe spectra=4 guesses=25
 m_b70863 spectra=4 guesses=25
 m_b7be8a spectra=4 guesses=25
