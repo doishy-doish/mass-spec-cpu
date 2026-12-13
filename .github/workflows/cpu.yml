@@ -615,7 +615,26 @@ jobs:
         if: ${{ inputs.task == 'predict' }}
       - name: run predict
         if: ${{ inputs.task == 'predict' }}
-        run: PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict${{ inputs.suffix }}.json $(echo "${{ inputs.suffix }}" | grep -q fuse1 && echo "--fuse 1" || echo "") $(echo "${{ inputs.suffix }}" | grep -q fusea && echo "--fuse-anchor 1" || echo "")
+        run: |
+          set +e
+          PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict${{ inputs.suffix }}.json $(echo "${{ inputs.suffix }}" | grep -q fuse1 && echo "--fuse 1" || echo "") $(echo "${{ inputs.suffix }}" | grep -q fusea && echo "--fuse-anchor 1" || echo "") > results/predict${{ inputs.suffix }}.log 2>&1
+          EC=$?
+          echo "$EC" > results/predict.exit
+          tail -c 20000 results/predict${{ inputs.suffix }}.log > results/predict-tail.txt || true
+          exit $EC
+      - name: commit predict diagnosis (failure only, small files)
+        if: ${{ always() && inputs.task == 'predict' }}
+        run: |
+          EC=$(cat results/predict.exit 2>/dev/null || echo unknown)
+          if [ "$EC" != "0" ]; then
+            git config user.name "mscpu"
+            git config user.email "mscpu@users.noreply.github.com"
+            { echo "cpu predict-diag ${{ inputs.suffix }} exit=$EC"; echo; cat results/predict-tail.txt 2>/dev/null; } > /tmp/diagmsg.txt
+            git add results/predict.exit results/predict-tail.txt
+            git diff --cached --quiet || git commit -F /tmp/diagmsg.txt
+            git pull --rebase --autostash origin main
+            git push
+          fi
       - name: "upload results artifact (M471: results survive even if the git commit below fails)"
         if: ${{ always() && inputs.task != 'gates' && inputs.task != 'bundle' }}
         uses: actions/upload-artifact@v7
