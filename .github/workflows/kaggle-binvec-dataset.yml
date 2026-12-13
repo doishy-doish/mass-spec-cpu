@@ -1,0 +1,48 @@
+name: kaggle-binvec-dataset
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: build binvec
+        run: |
+          (cd rust-bitvec && cargo build --release)
+          ls -lh rust-bitvec/target/release/binvec
+      - name: prepare dataset folder
+        run: |
+          mkdir -p /tmp/binvec-ds
+          cp rust-bitvec/target/release/binvec /tmp/binvec-ds/binvec
+          chmod +x /tmp/binvec-ds/binvec
+          cat > /tmp/binvec-ds/dataset-metadata.json <<'JSON'
+          {
+            "title": "CASMI26 binvec",
+            "id": "andralemisquitta/casmi26-binvec",
+            "licenses": [{"name": "CC0-1.0"}]
+          }
+          JSON
+          cat /tmp/binvec-ds/dataset-metadata.json
+          ls -lh /tmp/binvec-ds/
+      - name: upload to Kaggle
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          pip install -q "kaggle>=1.6"
+          python -c "import os,json; open(os.path.expanduser('~/.kaggle.json'),'w').write(json.dumps({'username':os.environ['KAGGLE_USERNAME'],'key':os.environ['KAGGLE_KEY']}))"
+          chmod 600 ~/.kaggle.json
+          kaggle datasets list --user andralemisquitta 2>&1 | head -n 20 || true
+          if kaggle datasets create -p /tmp/binvec-ds 2>&1 | tee /tmp/ds-create.log; then
+            echo "CREATE-OK"
+          else
+            echo "CREATE failed, trying version"
+            cat /tmp/ds-create.log || true
+            kaggle datasets version -p /tmp/binvec-ds -m "binvec rebuild" 2>&1 | tee /tmp/ds-version.log
+            echo "VERSION done"
+          fi
+          kaggle datasets status andralemisquitta/casmi26-binvec 2>&1 || true
+          kaggle datasets files andralemisquitta/casmi26-binvec 2>&1 || true
