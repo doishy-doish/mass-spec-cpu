@@ -74,6 +74,15 @@ P_FUSE_WEIGHTS = {"hung": 4.0, "cleav": 4.0, "motif": 2.0, "tree": 2.0,
                   "mass": 1.0, "gate": 0.5, "analog": 2.0, "lgbmb": 0.5}
 
 
+# ANCHOR-ON-BEST measurement (2026-12-13): lgbmb-led weights over the same
+# eight shipped-path members; predict.py --fuse-anchor is the shipping
+# vehicle, this is the paired-decision instrument. Suffix-riding ("fusea"),
+# default off: off path is byte-identical (no new keys, no new compute).
+ANCHOR_MEMBERS = ["hung", "cleav", "motif", "tree", "mass", "gate", "analog", "lgbmb"]
+ANCHOR_WEIGHTS = {"lgbmb": 4.0, "hung": 1.0, "cleav": 1.0, "motif": 0.5,
+                  "tree": 0.5, "analog": 0.5, "mass": 0.25, "gate": 0.125}
+
+
 def p_fuse_ranked(ranked_by_variant, members=None, weights=None, k=25, base=60.0):
     """Weighted RRF 1/(base+rank) over member ranked lists. Same rule/shape as
     predict.py P-fusion (one math, two call sites; mirror-tested equal).
@@ -859,6 +868,9 @@ def assemble_row(out, truth, qi, row_order):
     if _SE.get("fuse"):
         row["fused"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in P_FUSE_MEMBERS}))
+    if _SE.get("anchor_on"):
+        row["anchor"] = M.reciprocal_rank(
+            truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in P_FUSE_MEMBERS}, P_FUSE_MEMBERS, ANCHOR_WEIGHTS))
     return row, ranked_z, bool(out.get("mass_swap", False))
 
 
@@ -1335,6 +1347,7 @@ def main() -> None:
     _SE["dump_pairs"] = [] if _dump else None
     _SE["stub_flags"] = _stub
     _SE["fuse"] = ("fusev" in str(getattr(a, "out_suffix", "") or ""))  # P-fusion measurement (suffix-riding, default off; no new workflow inputs)
+    _SE["anchor_on"] = ("fusea" in str(getattr(a, "out_suffix", "") or ""))  # anchor-on-best measurement (suffix-riding, default off; no new workflow inputs)
     if a.mask == "class2":
         library, queries, _held = V.split_class2(T, pool, a.n, a.seed, phonebook=_pb)
     elif a.mask == "class3":
@@ -2367,7 +2380,7 @@ def main() -> None:
 
     _audit_phase("subscore")
     preds: dict = {}
-    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else [])
+    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else [])
     rrs: dict = {v: [] for v in _VLIST}
     pools: list = []
     qidx: list = []
@@ -2590,6 +2603,8 @@ def main() -> None:
             "tanimoto_shuf_n": int(_tq_s_n)}
     if _SE.get("fuse"):
         out["mrr_fused"] = _avg(rrs.get("fused", []))
+    if _SE.get("anchor_on"):
+        out["mrr_anchor"] = _avg(rrs.get("anchor", []))
     _audit_phase("write")
     with open(out_path, "w") as f:
         json.dump(out, f)
