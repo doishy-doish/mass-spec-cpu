@@ -1,0 +1,15 @@
+name: kaggle-probe5
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: kernel metadata doc
+        run: |
+          curl -sL https://raw.githubusercontent.com/Kaggle/kaggle-api/main/docs/kernels_metadata.md | head -n 300
+          echo "===== KERNEL_MD_END ====="
+          curl -sL https://raw.githubusercontent.com/Kaggle/kaggle-api/main/docs/datasets_metadata.md | head -n 60
