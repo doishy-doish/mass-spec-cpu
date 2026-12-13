@@ -509,7 +509,7 @@ jobs:
           n = out.get("n", 0)
           need(isinstance(n, int) and n >= min(10, nreq), f"n too small ({n} < min(10,{nreq})) — queries never ran")
           rrs = out.get("rrs", {})
-          need(set(rrs.keys()) == {"z","lib","analog","frag","rrf","cascade","bin","rrfb","binw","router","stein","mass","zw","rrfw","pure","libce","ent","gate","cleav","fp","entw","lgbma","lgbmb","lgbmc","lgbmr","nrrf","cons","ibn","ibncos","ibnent","tree","selmax","selrank","hung","motif"} | ({"fused"} if "fusev" in suffix else set()),
+          need(set(rrs.keys()) == {"z","lib","analog","frag","rrf","cascade","bin","rrfb","binw","router","stein","mass","zw","rrfw","pure","libce","ent","gate","cleav","fp","entw","lgbma","lgbmb","lgbmc","lgbmr","nrrf","cons","ibn","ibncos","ibnent","tree","selmax","selrank","hung","motif"} | ({"fused"} if "fusev" in suffix else set()) | ({"anchor"} if "fusea" in suffix else set()),
                f"variants incomplete ({sorted(rrs.keys())}) — a channel never returned")
           for v, arr in rrs.items():
               need(len(arr) == n, f"rrs[{v}] len {len(arr)} != n {n}")
@@ -521,6 +521,9 @@ jobs:
           if "fusev" in suffix:
               _fv = out.get("mrr_fused")
               need(isinstance(_fv,(int,float)) and _fv==_fv and 0.0 <= _fv <= 1.0, f"mrr_fused insane ({_fv!r})")
+          if "fusea" in suffix:
+              _av = out.get("mrr_anchor")
+              need(isinstance(_av,(int,float)) and _av==_av and 0.0 <= _av <= 1.0, f"mrr_anchor insane ({_av!r})")
           need(out.get("fusion") is not None, "fusion params missing — genome not recorded")
           need("mass_swap_rate" in out, "mass_swap_rate missing — mass channel signal discarded (old bug)")
           need(isinstance(out.get("mass_swap_rate"),(int,float)), "mass_swap_rate insane")
