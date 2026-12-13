@@ -1,0 +1,20 @@
+name: kaggle-probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: pip install -q "kaggle>=1.6"
+      - name: kaggle help
+        run: |
+          kaggle --help
+          echo "===== datasets ====="
+          kaggle datasets --help
+          echo "===== datasets init ====="
+          kaggle datasets init --help || true
+          echo "===== kernels ====="
+          kaggle kernels --help | head -n 200
