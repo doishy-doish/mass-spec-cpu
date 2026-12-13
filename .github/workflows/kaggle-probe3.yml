@@ -1,0 +1,30 @@
+name: kaggle-probe3
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: metadata doc
+        run: |
+          curl -sL https://raw.githubusercontent.com/Kaggle/kaggle-api/main/docs/datasets_metadata.md | head -n 200
+          echo "===== DATASET_MD_END ====="
+      - name: build binvec
+        run: |
+          (cd rust-bitvec && cargo build --release)
+          ls -lh rust-bitvec/target/release/binvec
+          file rust-bitvec/target/release/binvec || true
+      - name: check slim cache
+        uses: actions/cache@v6
+        with:
+          path: data/slim
+          key: slim-store-v1
+      - name: slim size
+        run: |
+          ls -lh data/slim/ 2>&1 | head -n 30 || echo "no slim"
+          cat data/slim/manifest.json 2>&1 | head -n 20 || echo "no manifest"
+          du -sh data/slim 2>&1 || true
