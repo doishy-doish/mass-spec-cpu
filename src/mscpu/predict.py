@@ -75,6 +75,16 @@ FUSED_WEIGHTS = {"hung": 4.0, "cleav": 4.0, "motif": 2.0, "tree": 2.0,
                  "mass": 1.0, "gate": 0.5, "analog": 2.0, "lgbmb": 0.5}
 
 
+# ANCHOR-ON-BEST (salvage of killed hand weights, council-9 #1): lgbmb keeps
+# the largest single vote so best-single floor holds; others contribute only
+# rescue-level votes (coalition of all 7 others = 3.875 < lgbmb 4.0, so
+# lgbmb's top pick wins unless another key has lgbmb support too).
+# Same 8 members, same blend_ranked math -- weights only.
+ANCHOR_MEMBERS = ["hung", "cleav", "motif", "tree", "mass", "gate", "analog", "lgbmb"]
+ANCHOR_WEIGHTS = {"lgbmb": 4.0, "hung": 1.0, "cleav": 1.0, "motif": 0.5,
+                  "tree": 0.5, "analog": 0.5, "mass": 0.25, "gate": 0.125}
+
+
 def blend_ranked(ranked, members=None, weights=None, k=25, base=60.0):
     """P-fusion: weighted RRF 1/(base+rank) over member ranked lists.
     Pure, deterministic; empties skipped; output capped at k."""
@@ -185,6 +195,8 @@ def main() -> None:
                     help="v3 per-molecule RRF consensus (1 = RRF across spectra, 0 = legacy sum-reciprocal)")
     ap.add_argument("--fuse", type=int, default=0,
                     help="P-fusion: fused 8ch RRF + pool union + intensity weight (1 = on, 0 = legacy path)")
+    ap.add_argument("--fuse-anchor", type=int, default=0,
+                    help="anchor-on-best salvage: union-pool path with ANCHOR_WEIGHTS (lgbmb-led, 1 = on, 0 = off; suffix -fusea rides this, no new workflow inputs)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--csv", default=None,
                     help="also/only write submission.csv (kernel mode)")
@@ -314,7 +326,8 @@ def main() -> None:
                "adduct": str(Q["adduct"][int(i)])} for pos, i in enumerate(gidx)]
         st2 = R.structs_call(a.rust_bin, [], [], [], [], sq)
         qnm_map = {int(qi): v for qi, v in st2["qnm"] if v is not None}
-        fuse_on = int(a.fuse or 0) == 1
+        anchor_on = int(getattr(a, "fuse_anchor", 0) or 0) == 1
+        fuse_on = (int(a.fuse or 0) == 1) or anchor_on
         narrow, wide_lists, spec_ws = [], [], []
         for pos, i in enumerate(gidx):
             i = int(i)
@@ -339,7 +352,7 @@ def main() -> None:
                 if len(union):
                     n_pk, b_pk = _spec_hw(qrec.get("mzs"), qrec.get("ints"))
                     qout = engine.query(R.build_engine_query(qrec, union, pool50(float(Q["prec"][i]), set(union)), i, qnm))
-                    narrow.append(blend_ranked(qout.get("ranked", {}) or {}))
+                    narrow.append(blend_ranked(qout.get("ranked", {}) or {}, None, ANCHOR_WEIGHTS if anchor_on else None))
                     spec_ws.append(spectrum_weight(n_pk, b_pk))
             else:
                 cn = pool(qnm, a.ppm)
