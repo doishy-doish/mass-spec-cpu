@@ -1,0 +1,80 @@
+name: v2probe
+# V2 workaround probe: runs the EXACT committed kaggle/notebook-v2.ipynb cells
+# on git env (ubuntu-latest) with lane paths, before the Kaggle push.
+# Manual dispatch only. Read-only test: commits nothing, uploads CSV + logs.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  v2probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: restore cargo cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-bitvec/target
+            rust-chem/target
+          key: cargo-v3-${{ runner.os }}-${{ hashFiles('rust-bitvec/Cargo.toml', 'rust-chem/Cargo.toml') }}
+          restore-keys: |
+            cargo-v3-${{ runner.os }}-
+      - run: pip install -r requirements.txt -r requirements-train.txt
+      - name: build rust engine
+        run: |
+          (cd rust-bitvec && cargo build --release)
+          (cd rust-chem && cargo build --release)
+          test -x "$GITHUB_WORKSPACE/rust-bitvec/target/release/binvec" || { echo "ENGINE BINARY MISSING"; exit 1; }
+      - name: restore slim cache
+        uses: actions/cache@v6
+        with:
+          path: data/slim
+          key: slim-store-v1
+      - name: restore data cache
+        uses: actions/cache@v6
+        with:
+          path: data
+          key: casmi26-data-v1
+      - name: ensure data present (kaggle download on miss)
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          if [ -f data/test.parquet ] && [ -f data/slim/manifest.json ]; then
+            echo "DATA-OK (caches hit)"; exit 0
+          fi
+          pip install -q kaggle
+          python -c "import os,json; open(os.path.expanduser('~/.kaggle.json'),'w').write(json.dumps({'username':os.environ['KAGGLE_USERNAME'],'key':os.environ['KAGGLE_KEY']}))"
+          chmod 600 ~/.kaggle.json
+          mkdir -p data
+          kaggle competitions download -c enveda-CASMI26-molecule-id-mass-spectra -p data
+          unzip -o 'data/*.zip' -d data
+          ls -la data/ data/slim/ 2>&1 | head -30
+          test -f data/test.parquet
+      - name: run V2 cells (exact committed bytes)
+        run: bash kaggle/v2probe.sh 2>&1 | tee results/v2probe.log
+      - name: upload V2 probe artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: v2probe-${{ github.run_id }}
+          path: |
+            results/submission-v2probe.csv
+            results/v2probe.log
+            results/v2cell*.log
+          if-no-files-found: warn
