@@ -1,0 +1,2 @@
+GREEN
+results/cross-0-mbshard-xinst-seed9-dump-noslim.json engine=rust n=5 mrr=1.0000 lib=1.0000 analog=1.0000 stein=1.0000 mass=1.0000 cleav=1.0000 fp=1.0000 entw=1.0000 lgbmb=1.0000 zw=1.0000 swap=0.000 pure=1.0000 libce=1.0000 ent=1.0000 gate=1.0000 tani_top1=1.0000 tani_best=1.0000 tani_med=1.0000 tani_hit08=1.0000 tani_shuf=0.3147 qhit_lib=11111 qhit_z=11111
