@@ -613,7 +613,7 @@ jobs:
           PY
       - name: run predict
         if: ${{ inputs.task == 'predict' }}
-        run: PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict${{ inputs.suffix }}.json $(echo "${{ inputs.suffix }}" | grep -q fuse1 && echo "--fuse 1" || echo "")
+        run: PYTHONPATH=src python -m mscpu.predict --train data/train.parquet --test data/test.parquet --out results/predict${{ inputs.suffix }}.json $(echo "${{ inputs.suffix }}" | grep -q fuse1 && echo "--fuse 1" || echo "") $(echo "${{ inputs.suffix }}" | grep -q fusea && echo "--fuse-anchor 1" || echo "")
       - name: "upload results artifact (M471: results survive even if the git commit below fails)"
         if: ${{ always() && inputs.task != 'gates' && inputs.task != 'bundle' }}
         uses: actions/upload-artifact@v7
