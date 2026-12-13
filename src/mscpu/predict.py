@@ -1,4 +1,4 @@
-"""predict.py v3 â thin launcher for test-set inference (submission path).
+"""predict.py v3 -- thin launcher for test-set inference (submission path).
 
 Same division as run.py: Python owns discovery/load/masks/CSV, the Rust
 sengine owns all scoring. Per molecule: narrow pool -> sengine -> top-25;
@@ -12,6 +12,7 @@ v3 changes (bench-gated, default path unchanged unless flagged):
 - --mol-rrf (default 1 in v3): per-molecule RRF consensus across spectra
   (engine mol path when --erun, else Python RRF over per-spectrum lists).
 - Wide rescue unchanged (80ppm default).
+- --fuse (default 0): P-fusion (fused 8ch RRF + pool union + intensity weight); 1 enables, 0 keeps legacy path.
 """
 from __future__ import annotations
 
@@ -69,6 +70,89 @@ def rank_spectrum(qrec, cand_keys, pool_keys, engine, qi, qnm=None, variant: str
     return lst[:25]
 
 
+FUSED_MEMBERS = ["hung", "cleav", "motif", "tree", "mass", "gate", "analog", "lgbmb"]
+FUSED_WEIGHTS = {"hung": 4.0, "cleav": 4.0, "motif": 2.0, "tree": 2.0,
+                 "mass": 1.0, "gate": 0.5, "analog": 2.0, "lgbmb": 0.5}
+
+
+def blend_ranked(ranked, members=None, weights=None, k=25, base=60.0):
+    """P-fusion: weighted RRF 1/(base+rank) over member ranked lists.
+    Pure, deterministic; empties skipped; output capped at k."""
+    ms = list(members) if members else list(FUSED_MEMBERS)
+    ws = dict(weights) if weights else dict(FUSED_WEIGHTS)
+    sc = {}
+    for v in ms:
+        w = float(ws.get(v, 1.0))
+        lst = (ranked or {}).get(v) or []
+        seen = set()
+        for i, kk in enumerate(lst):
+            if i >= 25 or not kk or kk in seen:
+                continue
+            seen.add(kk)
+            sc[kk] = sc.get(kk, 0.0) + w / (base + (i + 1))
+    return sorted(sc, key=lambda kk: -sc[kk])[:k]
+
+
+def spectrum_weight(n_peaks, base_peak):
+    try:
+        b = float(base_peak)
+        if b and b == b and b > 0:
+            import math as _m
+            return 1.0 + _m.log1p(b)
+    except Exception:
+        pass
+    try:
+        n = int(n_peaks or 0)
+        if n > 0:
+            return 1.0 + n / 50.0
+    except Exception:
+        pass
+    return 1.0
+
+
+def aggregate_rrf_w(ranked_lists, weights=None, k=25, base=60.0):
+    """Weighted per-molecule RRF (P3): spectrum s adds w_s/(base+rank_s).
+    Uniform weights reproduce aggregate_rrf order exactly. Pure."""
+    ws = list(weights) if weights else [1.0] * len(ranked_lists)
+    score: dict = {}
+    for rl, w in zip(ranked_lists, ws):
+        try:
+            wv = float(w)
+        except Exception:
+            wv = 1.0
+        if not (wv == wv) or wv < 0:
+            wv = 1.0
+        seen = set()
+        for i, key in enumerate(rl):
+            if i >= 25:
+                break
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            score[key] = score.get(key, 0.0) + wv / (base + (i + 1))
+    return sorted(score, key=lambda kk: -score[kk])[:k]
+
+
+def _spec_hw(mzs, ints):
+    """n_peaks + base_peak from test-table spectrum cells (list or str)."""
+    try:
+        n = len(mzs)
+    except Exception:
+        n = 0
+    b = 0.0
+    try:
+        vals = ints
+        if isinstance(vals, str):
+            vals = vals.replace(",", " ").split()
+        for v in (vals or []):
+            f = float(v)
+            if f == f and f > b:
+                b = f
+    except Exception:
+        pass
+    return n, b
+
+
 def discover_kaggle():
     """Kaggle kernels-only: locate competition parquet under /kaggle/input."""
     import os
@@ -99,6 +183,8 @@ def main() -> None:
                     help="v3 per-spectrum rank variant (lgbmb default; mass/gate/cleav/fp/entw/lgbma/lgbmc/z/rrf ablations)")
     ap.add_argument("--mol-rrf", type=int, default=1,
                     help="v3 per-molecule RRF consensus (1 = RRF across spectra, 0 = legacy sum-reciprocal)")
+    ap.add_argument("--fuse", type=int, default=0,
+                    help="P-fusion: fused 8ch RRF + pool union + intensity weight (1 = on, 0 = legacy path)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--csv", default=None,
                     help="also/only write submission.csv (kernel mode)")
@@ -129,7 +215,7 @@ def main() -> None:
     ukeys = sorted(set(str(k) for k in nh.aslist(T["key14"])))
     kindex = {k: i for i, k in enumerate(ukeys)}
     if S is not None:
-        # Kernel path: neutrals ship in the store â structs call is qnm-free
+        # Kernel path: neutrals ship in the store -- structs call is qnm-free
         # (empty ktable), never the 2.5M-row payload. Same shape as the run.py
         # slim branch; the E1-EMPTY-SKEYS class cannot recur (ukeys derive
         # from T, which as_table always fills).
@@ -142,7 +228,7 @@ def main() -> None:
                             nh.asarray_str(T["adduct"]), [])
         neutrals = st["neutrals"]
     skeys_all = [str(k) for k in ukeys]
-    # M198: structs emits null for keys with no known-adduct spectra â NaN
+    # M198: structs emits null for keys with no known-adduct spectra -- NaN
     # sorts last and matches no ppm window (honest exclusion, never KeyError).
     def _neutral(k):
         nk = neutrals.get(k)
@@ -152,7 +238,7 @@ def main() -> None:
     skeys = [skeys_all[i] for i in sord]
     masses = [float(sneu_all[i]) for i in sord]
     # PREDICT debugger (E1 family): zero train keys with a loaded store is
-    # never legitimate â fail loud, never write a silent empty submission.
+    # never legitimate -- fail loud, never write a silent empty submission.
     print("train skeys built n=" + str(len(skeys)) + " ukeys=" + str(len(ukeys)), flush=True)
     if len(skeys) == 0:
         raise SystemExit("PREDICT-EMPTY-SKEYS: train side gave zero selection keys")
@@ -171,7 +257,7 @@ def main() -> None:
     lib_precs = [p for p, _ in _prec_pairs]
     lib_pkeys = [k for _, k in _prec_pairs]
     if S is not None:
-        # as_table carries no per-row smiles (shared refs only) â the store
+        # as_table carries no per-row smiles (shared refs only) -- the store
         # holds first-occurrence smiles per key (same convention, run.py 1085).
         key2smi = {str(k): str(v) for k, v in S["smiles"].items()}
     else:
@@ -228,7 +314,8 @@ def main() -> None:
                "adduct": str(Q["adduct"][int(i)])} for pos, i in enumerate(gidx)]
         st2 = R.structs_call(a.rust_bin, [], [], [], [], sq)
         qnm_map = {int(qi): v for qi, v in st2["qnm"] if v is not None}
-        narrow, wide_lists = [], []
+        fuse_on = int(a.fuse or 0) == 1
+        narrow, wide_lists, spec_ws = [], [], []
         for pos, i in enumerate(gidx):
             i = int(i)
             qnm = qnm_map.get(pos)
@@ -236,22 +323,54 @@ def main() -> None:
                 continue
             qrec = {"mzs": Q["mzs"][i], "ints": Q["ints"][i],
                     "prec": float(Q["prec"][i])}
-            cn = pool(qnm, a.ppm)
-            if len(cn):
-                narrow.append(rank_spectrum(qrec, cn, pool50(float(Q["prec"][i]),
-                                            set(cn)), engine, i, qnm, a.variant))
-            cw = pool(qnm, a.wide)
-            if len(cw):
-                wide_lists.append(rank_spectrum(qrec, cw, pool50(float(Q["prec"][i]),
-                                                set(cw)), engine, i, qnm, a.variant))
-        agg = aggregate_rrf if int(a.mol_rrf or 0) else aggregate
-        top = agg(narrow)
-        if len(top) < 25:
-            for k_ in agg(wide_lists):
-                if k_ not in top:
-                    top.append(k_)
-                if len(top) >= 25:
-                    break
+            if fuse_on:
+                # P-fusion: one union-pool engine call + blended 8ch RRF.
+                cn = pool(qnm, a.ppm)
+                cw = pool(qnm, a.wide)
+                seen_u = set()
+                union = []
+                for k in list(cn) + list(cw):
+                    if k in seen_u:
+                        continue
+                    seen_u.add(k)
+                    union.append(k)
+                    if len(union) >= 1500:
+                        break
+                if len(union):
+                    n_pk, b_pk = _spec_hw(qrec.get("mzs"), qrec.get("ints"))
+                    qout = engine.query(R.build_engine_query(qrec, union, pool50(float(Q["prec"][i]), set(union)), i, qnm))
+                    narrow.append(blend_ranked(qout.get("ranked", {}) or {}))
+                    spec_ws.append(spectrum_weight(n_pk, b_pk))
+            else:
+                cn = pool(qnm, a.ppm)
+                if len(cn):
+                    narrow.append(rank_spectrum(qrec, cn, pool50(float(Q["prec"][i]),
+                                                set(cn)), engine, i, qnm, a.variant))
+                cw = pool(qnm, a.wide)
+                if len(cw):
+                    wide_lists.append(rank_spectrum(qrec, cw, pool50(float(Q["prec"][i]),
+                                                    set(cw)), engine, i, qnm, a.variant))
+        if fuse_on:
+            fbase = 60.0 if int(a.mol_rrf or 0) else 0.0
+            top = aggregate_rrf_w(narrow, spec_ws, base=fbase)
+            if len(top) < 25:
+                have = set(top)
+                for k in pool50(float(Q["prec"][int(gidx[0])]), have):
+                    if k in have:
+                        continue
+                    have.add(k)
+                    top.append(k)
+                    if len(top) >= 25:
+                        break
+        else:
+            agg = aggregate_rrf if int(a.mol_rrf or 0) else aggregate
+            top = agg(narrow)
+            if len(top) < 25:
+                for k_ in agg(wide_lists):
+                    if k_ not in top:
+                        top.append(k_)
+                    if len(top) >= 25:
+                        break
         cells = [key2smi[k_] for k_ in top[:25] if k_ in key2smi]
         rows.append([str(mid), ";".join(cells)])
         print(f"{mid} spectra={len(gidx)} guesses={len(cells)}", flush=True)
