@@ -273,7 +273,7 @@ def main() -> None:
         # holds first-occurrence smiles per key (same convention, run.py 1085).
         key2smi = {str(k): str(v) for k, v in S["smiles"].items()}
     else:
-        _first = nh.unique_first_indices(inv)
+        _first = nh.unique_first_indices(nh.aslist(T["key14"]))
         fidx = [_first[v] for v in codes]
         key2smi = {str(codes[inv[int(i)]]): str(T["smiles"][int(i)]) for i in fidx}
     key2neutral = {str(k): float(v) for k, v in zip(nh.aslist(skeys), nh.aslist(masses))}
