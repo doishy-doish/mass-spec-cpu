@@ -313,7 +313,7 @@ jobs:
         if: ${{ inputs.task == 'train-lgbm' }}
         uses: actions/upload-artifact@v7
         with:
-          name: lgbm-weights-${{ github.run_id }}
+          name: lgb; if [ "${{ inputs.suffix }}" = "-train-xinst" ]; then mkdir -p scratch/pairs-xinst; cp scratch/pairs/class2-0-t2-dump22-noslim.json scratch/pairs/cross-0-mbshard-xinst-seed1-dump-noslim.json scratch/pairs-xinst/ || { echo "TRAIN-XINST-FILES-MISSING"; exit 1; }; GLOB='scratch/pairs-xinst/*.json'; fim-weights-${{ github.run_id }}
           path: data/lgbm_model.txt
           if-no-files-found: error
       - name: commit lgbm weights (acceptance only)
