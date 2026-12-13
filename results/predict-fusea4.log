@@ -1,0 +1,52 @@
+LOAD batch 1 rows=65536 (+65536)
+LOAD batch 2 rows=131072 (+65536)
+LOAD batch 3 rows=196608 (+65536)
+LOAD batch 4 rows=262144 (+65536)
+LOAD batch 5 rows=327680 (+65536)
+LOAD batch 6 rows=393216 (+65536)
+LOAD batch 7 rows=458752 (+65536)
+LOAD batch 8 rows=524288 (+65536)
+LOAD batch 9 rows=589824 (+65536)
+LOAD batch 10 rows=655360 (+65536)
+LOAD batch 11 rows=720896 (+65536)
+LOAD batch 12 rows=786432 (+65536)
+LOAD batch 13 rows=851968 (+65536)
+LOAD batch 14 rows=917504 (+65536)
+LOAD batch 15 rows=983040 (+65536)
+LOAD batch 16 rows=1048576 (+65536)
+LOAD batch 17 rows=1114112 (+65536)
+LOAD batch 18 rows=1179648 (+65536)
+LOAD batch 19 rows=1245184 (+65536)
+LOAD batch 20 rows=1310720 (+65536)
+LOAD batch 21 rows=1376256 (+65536)
+LOAD batch 22 rows=1441792 (+65536)
+LOAD batch 23 rows=1507328 (+65536)
+LOAD batch 24 rows=1572864 (+65536)
+LOAD batch 25 rows=1638400 (+65536)
+LOAD batch 26 rows=1703936 (+65536)
+LOAD batch 27 rows=1769472 (+65536)
+LOAD batch 28 rows=1835008 (+65536)
+LOAD batch 29 rows=1900544 (+65536)
+LOAD batch 30 rows=1966080 (+65536)
+LOAD batch 31 rows=2031616 (+65536)
+LOAD batch 32 rows=2097152 (+65536)
+LOAD batch 33 rows=2162688 (+65536)
+LOAD batch 34 rows=2228224 (+65536)
+LOAD batch 35 rows=2293760 (+65536)
+LOAD batch 36 rows=2359296 (+65536)
+LOAD batch 37 rows=2424832 (+65536)
+LOAD batch 38 rows=2490368 (+65536)
+LOAD batch 39 rows=2539608 (+49240)
+train skeys built n=275810 ukeys=275810
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/predict.py", line 406, in <module>
+    main()
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/predict.py", line 277, in main
+    fidx = [_first[v] for v in codes]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/predict.py", line 277, in <listcomp>
+    fidx = [_first[v] for v in codes]
+            ~~~~~~^^^
+KeyError: 'AAAAMGLVZZXVDT'
