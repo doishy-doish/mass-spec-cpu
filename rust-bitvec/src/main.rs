@@ -81,13 +81,14 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 37] = [
+const VARIANTS: [&str; 38] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
     "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung", "motif", "lgbmr",
     "jhung",
     "np",
     "hungce",
+    "tbm",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -2145,6 +2146,57 @@ fn hungce_channel_shift(
     hung_channel_shift(qmz, qw, prec, smiles, ashift) * ce_agree(qce, sce)
 }
 
+/// TBM-mini (CPU Protenix-TBM transfer): hung coarse x template-density fine.
+/// Candidate-only Morgan density prior, NO query args (stronger than hungce:
+/// not even qce/sce). None fp -> 0.0 support (fail-closed, symmetric).
+/// Blend 0.35 (JS mirror honest +0.038 @ overlapping). Standalone, never fused.
+fn tbm_fp_density(cfp: Option<[u64; 32]>) -> f64 {
+    match cfp {
+        None => 0.0,
+        Some(fp) => {
+            let pop: u32 = fp.iter().map(|w| w.count_ones()).sum();
+            ((pop as f64) / 256.0).min(1.0)
+        }
+    }
+}
+
+fn tbm_adjust(hung: f64, support: f64) -> f64 {
+    hung * (0.65 + 0.35 * support)
+}
+
+fn tbm_channel(hung: f64, cfp: Option<[u64; 32]>) -> f64 {
+    tbm_adjust(hung, tbm_fp_density(cfp))
+}
+
+#[cfg(test)]
+mod tbm_mini_tests {
+    use super::*;
+
+    #[test]
+    fn density_none_and_empty_are_zero() {
+        assert_eq!(tbm_fp_density(None), 0.0);
+        assert_eq!(tbm_fp_density(Some([0u64; 32])), 0.0);
+    }
+
+    #[test]
+    fn adjust_blend_endpoints() {
+        assert!((tbm_adjust(1.0, 0.0) - 0.65).abs() < 1e-12);
+        assert!((tbm_adjust(1.0, 1.0) - 1.0).abs() < 1e-12);
+        assert!((tbm_adjust(2.0, 0.5) - 2.0 * 0.825).abs() < 1e-12);
+    }
+
+    #[test]
+    fn channel_no_fp_scales_hung() {
+        assert!((tbm_channel(1.0, None) - 0.65).abs() < 1e-12);
+    }
+
+    #[test]
+    fn density_deterministic() {
+        let fp = [1u64, 2u64, 3u64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(tbm_fp_density(Some(fp)), tbm_fp_density(Some(fp)));
+    }
+}
+
 #[cfg(test)]
 mod ce_hungce_tests {
     use super::*;
@@ -2627,6 +2679,7 @@ fn fuse_rank(
     let jhung = col("jhung"); // N11 union-once S1-equals-hung; multi-spectra differ in mol path
     let np = col("np"); // N2 NP-likeness: mean log-odds over WL-2 bits (0.0 quarantined)
     let hungce = col("hungce"); // N-CE: hung x CE-band agreement (blind-safe 1.0)
+    let tbm = col("tbm"); // TBM-mini: hung x fp-density (candidate-only, standalone)
     let motif = col("motif"); // P5 motif vocab: standalone ranked variant (Bit-4c wiring)
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
@@ -2819,6 +2872,7 @@ fn fuse_rank(
         ("jhung", jhung),
         ("np", np),
         ("hungce", hungce),
+        ("tbm", tbm),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -3646,6 +3700,7 @@ fn sengine(params: EngineParams) {
                 let mut vtree = Vec::with_capacity(cands.len());
                 let mut vhung = Vec::with_capacity(cands.len());
                 let mut vhungce = Vec::with_capacity(cands.len());
+                let mut vtbm = Vec::with_capacity(cands.len());
                 let mut vnp = Vec::with_capacity(cands.len());
                 let mut vmotif = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
@@ -3666,6 +3721,7 @@ fn sengine(params: EngineParams) {
                     vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
+                    vtbm.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
                     vnp.push(np_score_smi(smi, np_w.as_ref()));
                     vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vfp.push(fs);
@@ -3680,6 +3736,7 @@ fn sengine(params: EngineParams) {
                 cols.insert("tree".to_string(), vtree);
                 cols.insert("hung".to_string(), vhung);
                 cols.insert("hungce".to_string(), vhungce);
+                cols.insert("tbm".to_string(), vtbm);
                 cols.insert("np".to_string(), vnp);
                 cols.insert("motif".to_string(), vmotif);
                 cols.insert("fp".to_string(), vfp);
@@ -3807,11 +3864,14 @@ fn sengine(params: EngineParams) {
                     let qce: Option<f64> = qs.get(si).and_then(|q| q.ce);
                     let vh: Vec<f64> = cols.get("hung").cloned().unwrap_or_default();
                     let mut vhungce = Vec::with_capacity(cands.len());
+                    let mut vtbm = Vec::with_capacity(cands.len());
                     for (ci, c) in cands.iter().enumerate() {
                         let h: f64 = vh.get(ci).copied().unwrap_or(0.0);
                         vhungce.push(h * ce_agree(qce, cand_ce(&c.specs)));
+                        vtbm.push(tbm_channel(h, c.fp));
                     }
                     cols.insert("hungce".to_string(), vhungce);
+                    cols.insert("tbm".to_string(), vtbm);
                 }
             }
             }
@@ -4165,6 +4225,7 @@ fn sengine(params: EngineParams) {
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vhung = Vec::with_capacity(cands.len());
         let mut vhungce = Vec::with_capacity(cands.len());
+        let mut vtbm = Vec::with_capacity(cands.len());
         let mut vnp = Vec::with_capacity(cands.len());
         let mut vmotif = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
@@ -4184,6 +4245,7 @@ fn sengine(params: EngineParams) {
             vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
+            vtbm.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
             vnp.push(np_score_smi(smi, np_w.as_ref()));
             vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vfp.push(fs);
@@ -4199,6 +4261,7 @@ fn sengine(params: EngineParams) {
         cols.insert("jhung".to_string(), vhung.clone());
         cols.insert("hung".to_string(), vhung);
         cols.insert("hungce".to_string(), vhungce);
+        cols.insert("tbm".to_string(), vtbm);
         cols.insert("np".to_string(), vnp);
         cols.insert("motif".to_string(), vmotif);
         cols.insert("fp".to_string(), vfp);
@@ -5141,10 +5204,11 @@ mod engine_tests {
 
     #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 37);
+        assert_eq!(VARIANTS.len(), 38);
         assert!(VARIANTS.contains(&"jhung"));
         assert!(VARIANTS.contains(&"np"));
         assert!(VARIANTS.contains(&"hungce"));
+        assert!(VARIANTS.contains(&"tbm"));
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
         assert!(VARIANTS.contains(&"tree"));
