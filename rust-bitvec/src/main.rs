@@ -56,7 +56,7 @@ const SALT_K: u64 = 0x9E3779B9;
 // channel + fusion constants (moved from run.py; single definition)
 const TOL: f64 = 0.02;
 const MS_THRESH: f64 = 0.3;
-const TOP_N_ANALOG: usize = 10;
+const TOP_N_ANALOG: usize = 12;
 const FUNNEL_MIN: usize = 400;
 const FUNNEL_K: usize = 300;
 const POOL_CAP: usize = 1500;
@@ -1758,12 +1758,14 @@ pub fn hungarian_total(cost: &[Vec<f64>]) -> f64 {
     total
 }
 
-/// P4 Hungarian channel (E171): optimal peak<->frag assignment, ppm-only v1.
+/// P4 Hungarian channel (E171 v2, 2026-12-14): optimal peak<->frag assignment,
+/// intensity-weighted (closes the v1 intensity-blind gap: 118 demotions).
 /// obs top-30 peaks by intensity vs candidate frags (truncated 64); square
-/// padded with dropout dummies at cost D. cost = min(|mz-f|/tol, D).
-/// score = 1 - total/(n*D) in [0,1]; vacuous -> 0. Intensity term owed v2.
-/// Pinned properties (mirror scratch/gen/hungchan-mirror.json): exact frags
-/// score 1.0, far-shifted 0.0, reuse-relaxation lower-bounds cost.
+/// padded with dropout dummies. Row weight w = qw/max_qw over the top-30
+/// (uniform fallback); cost = min(|mz-f|/tol, D) * w, dummy = D * w.
+/// score = 1 - total/((sum_w + npad) * D) in [0,1]; vacuous -> 0.
+/// Pins preserved (mirror scratch/gen/hungchan-mirror.json): uniform weights
+/// reproduce v1 exactly; exact frags 1.0; far-shifted 0.0.
 pub fn hungarian_channel(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64) -> f64 {
     const D: f64 = 1.0;
     const TOP: usize = 30;
@@ -1774,13 +1776,32 @@ pub fn hungarian_channel(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64) ->
     let mut order: Vec<usize> = (0..qmz.len()).collect();
     order.sort_by(|&a, &b| qw[b].partial_cmp(&qw[a]).unwrap());
     order.truncate(TOP.min(qmz.len()));
+    // v2 intensity weights (row weight = qw/max_qw; uniform fallback).
+    let mut wmax: f64 = 0.0;
+    for &qi in order.iter() {
+        let w = qw.get(qi).copied().unwrap_or(0.0);
+        if w == w && w > wmax {
+            wmax = w;
+        }
+    }
+    let mut wrow = vec![1.0f64; order.len()];
+    if wmax > 0.0 {
+        for (r, &qi) in order.iter().enumerate() {
+            let w = qw.get(qi).copied().unwrap_or(0.0);
+            wrow[r] = if w == w && w > 0.0 { w / wmax } else { 0.0 };
+        }
+    }
     let nf = frags.len().min(MAXF);
     let n = order.len().max(nf);
     let mut cost = vec![vec![D; n]; n];
     for (r, &qi) in order.iter().enumerate() {
+        let wr = wrow[r];
         for (c, &f) in frags.iter().take(nf).enumerate() {
             let err = (qmz[qi] - f).abs() / tol_da;
-            cost[r][c] = err.min(D);
+            cost[r][c] = err.min(D) * wr;
+        }
+        for c in nf..n {
+            cost[r][c] = D * wr;
         }
     }
     // Kuhn-Munkres on the padded square (same algorithm as hungarian_total).
@@ -1841,7 +1862,14 @@ pub fn hungarian_channel(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64) ->
             total += cost[i - 1][j - 1];
         }
     }
-    (1.0 - total / (n as f64 * D)).max(0.0)
+    let mut denom = (n - order.len()) as f64 * D;
+    for &w in wrow.iter() {
+        denom += w * D;
+    }
+    if !(denom > 0.0) {
+        return 0.0;
+    }
+    (1.0 - total / denom).max(0.0).min(1.0)
 }
 
 /// P4 hung wire: optimal-assignment score over cleavage frags ∪ {prec − loss}.
