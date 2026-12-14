@@ -1,0 +1,8 @@
+RED
+no output file (looked for results/class2-0-ctlw10.json)
+sidecar started=True precompute=False sigterm=False
+orderly preflight stop with no output - deterministic env/config refusal, do NOT retry, fix the cause
+PHASE preflight rss_mb=38 memavail_mb=14432
+PHASE load rss_mb=6406 memavail_mb=8046
+PHASE split rss_mb=6568 memavail_mb=8055
+PHASE skeys rss_mb=6594 memavail_mb=8054
