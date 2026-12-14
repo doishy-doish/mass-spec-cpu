@@ -883,12 +883,12 @@ def assemble_row(out, truth, qi, row_order):
     if _SE.get("weak_on"):
         row["weak"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in WEAK_MEMBERS}, WEAK_MEMBERS, WEAK_WEIGHTS))
-        if _SE.get("rankdump_on"):
-            try:
-                _SE["rankdump_lists"][int(qi)] = {m: list(ranked_all.get(m, []) or [])[:25] for m in P_FUSE_MEMBERS}
-                _SE["rankdump_truth"][int(qi)] = truth
-            except Exception:
-                pass
+    if _SE.get("rankdump_on"):
+        try:
+            _SE["rankdump_lists"][int(qi)] = {m: list(ranked_all.get(m, []) or [])[:25] for m in P_FUSE_MEMBERS}
+            _SE["rankdump_truth"][int(qi)] = truth
+        except Exception:
+            pass
     return row, ranked_z, bool(out.get("mass_swap", False))
 
 
@@ -2646,6 +2646,8 @@ def main() -> None:
                        "lists": {str(q): {m: (_rd_lists[int(q)].get(m, []) if isinstance(_rd_lists[int(q)], dict) else []) for m in P_FUSE_MEMBERS} for q in _rd_qs}}
             with open(out_path.replace(".json", "-ranklists.json"), "w") as _rf:
                 json.dump(_rd_out, _rf)
+            if not _rd_qs:
+                print("RANKDUMP EMPTY (capture never ran)", flush=True)
             print("RANKDUMP n=" + str(len(_rd_qs)), flush=True)
         except Exception as _rde:
             print("rankdump skipped (" + str(_rde)[:120] + ")", flush=True)
