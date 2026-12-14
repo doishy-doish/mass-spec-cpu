@@ -445,6 +445,38 @@ fn iso_score(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
     (1.0 - ((pred - obs_lin).abs() / 0.10).min(1.0)).max(0.0).min(1.0)
 }
 
+#[allow(dead_code)]
+/// N11 joint union (2026-12-14, measure-only first): union candidate/query
+/// peak lists across spectra (tol-merge 0.02, max intensity, mz-sorted).
+/// Pure; no call sites yet (dead code). Parity: scratch/send/joint.py +
+/// scratch/logs/n11-union-parity.json 4/4 PASS. Scoring use owed separately.
+fn joint_union_peaks(spectra: &[(&[f64], &[f64])]) -> (Vec<f64>, Vec<f64>) {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (mzs, ints) in spectra.iter() {
+        let n = mzs.len().min(ints.len());
+        for i in 0..n {
+            let m = mzs[i];
+            let w = ints[i];
+            let mut placed = false;
+            for o in out.iter_mut() {
+                if (o.0 - m).abs() <= 0.02 {
+                    if w > o.1 {
+                        o.1 = w;
+                    }
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                out.push((m, w));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    let (mz, w): (Vec<f64>, Vec<f64>) = out.into_iter().unzip();
+    (mz, w)
+}
+
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
