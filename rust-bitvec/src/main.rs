@@ -194,6 +194,36 @@ pub(crate) fn adduct_shift(a: &str) -> Option<f64> {
     }
 }
 
+/// ION-FIX (CPU-big-idea 2026-12-14): adduct-correct fragment set.
+/// cleavage_masses returns NEUTRAL frags; observed peaks are IONIZED
+/// (frag_neutral + adduct_shift). Legacy matched neutral-vs-mz directly,
+/// so protonated frags missed by ~1.007 Da and only prec-loss scored.
+/// Union = neutral (charge-loss frags) + ionized (charge-retained) +
+/// prec-loss (already ionized, correct). shift=None = legacy byte-identical.
+fn ionized_all(smiles: &str, prec: f64, ashift: Option<f64>) -> Vec<f64> {
+    let mut all = cleavage_masses(smiles);
+    if let Some(sh) = ashift {
+        if sh == sh {
+            let n0 = all.len();
+            for i in 0..n0 {
+                let m = all[i] + sh;
+                if m > 0.0 {
+                    all.push(m);
+                }
+            }
+        }
+    }
+    if prec > 0.0 {
+        for (_, lm) in KNOWLEDGE_LOSSES {
+            let m = prec - lm;
+            if m > 0.0 {
+                all.push(m);
+            }
+        }
+    }
+    all
+}
+
 /// spectra.clean port: floor 0.01 rel, prec+2 filter, sqrt weights,
 /// top-64 by intensity, mz-sorted. Returns (mz, w).
 fn clean(mzs: &[f64], ints: &[f64], prec: f64) -> (Vec<f64>, Vec<f64>) {
@@ -1658,7 +1688,11 @@ fn ibn_fused_score(
 /// query's cleaned peaks by the candidate's ≤2-bond cleavage fragments.
 /// tol 0.02 Da (fragment side). No frags / no peaks -> 0.0 (no evidence).
 fn cleavage_score(qmz: &[f64], qw: &[f64], smiles: &str) -> f64 {
-    let frags = cleavage_masses(smiles);
+    cleavage_score_shift(qmz, qw, smiles, None)
+}
+
+fn cleavage_score_shift(qmz: &[f64], qw: &[f64], smiles: &str, ashift: Option<f64>) -> f64 {
+    let frags = ionized_all(smiles, 0.0, ashift);
     if frags.is_empty() {
         return 0.0;
     }
@@ -1669,15 +1703,11 @@ fn cleavage_score(qmz: &[f64], qw: &[f64], smiles: &str) -> f64 {
 /// Single coherent score, no weights. Vacuous -> 0.0. NOT fused anywhere yet
 /// (standalone ranked variant, like gate/ent/libce).
 fn tree_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
-    let mut all = cleavage_masses(smiles);
-    if prec > 0.0 {
-        for (_, lm) in KNOWLEDGE_LOSSES {
-            let m = prec - lm;
-            if m > 0.0 {
-                all.push(m);
-            }
-        }
-    }
+    tree_channel_shift(qmz, qw, prec, smiles, None)
+}
+
+fn tree_channel_shift(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str, ashift: Option<f64>) -> f64 {
+    let all = ionized_all(smiles, prec, ashift);
     if all.is_empty() {
         return 0.0;
     }
@@ -1876,15 +1906,11 @@ pub fn hungarian_channel(qmz: &[f64], qw: &[f64], frags: &[f64], tol_da: f64) ->
 /// Same evidence set as tree_channel; different math (assignment vs fraction).
 /// Vacuous -> 0.0. Ranked standalone; A/B vs cosine decides the P4 join.
 pub fn hung_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
-    let mut all = cleavage_masses(smiles);
-    if prec > 0.0 {
-        for (_, lm) in KNOWLEDGE_LOSSES {
-            let m = prec - lm;
-            if m > 0.0 {
-                all.push(m);
-            }
-        }
-    }
+    hung_channel_shift(qmz, qw, prec, smiles, None)
+}
+
+pub fn hung_channel_shift(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str, ashift: Option<f64>) -> f64 {
+    let all = ionized_all(smiles, prec, ashift);
     if all.is_empty() {
         return 0.0;
     }
@@ -1897,18 +1923,14 @@ pub fn hung_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
 /// (query-subset vs full-query/assignment). Vacuous -> 0.0. Standalone
 /// ranked variant; A/B vs cosine decides the P5a verdict.
 pub fn motif_channel(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
+    motif_channel_shift(qmz, qw, prec, smiles, None)
+}
+
+pub fn motif_channel_shift(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str, ashift: Option<f64>) -> f64 {
     if qmz.is_empty() {
         return 0.0;
     }
-    let mut all = cleavage_masses(smiles);
-    if prec > 0.0 {
-        for (_, lm) in KNOWLEDGE_LOSSES {
-            let m = prec - lm;
-            if m > 0.0 {
-                all.push(m);
-            }
-        }
-    }
+    let all = ionized_all(smiles, prec, ashift);
     if all.is_empty() {
         return 0.0;
     }
@@ -3169,6 +3191,7 @@ fn sengine(params: EngineParams) {
             let _ = &mut neutrals;
             for (si, q) in qs.iter().enumerate() {
                 let qc = prepare(&q.mzs, &q.ints, q.prec, params.qpeak, params.qloss, q.ce, q.adduct.as_deref(), q.inst.as_deref());
+                let ashift: Option<f64> = q.adduct.as_deref().and_then(adduct_shift);
                 let qloss = loss_set(&qc.mz, qc.prec);
                 let qn = qloss.len().max(1) as f64;
                 let qnm: Option<f64> = qnms.get(si).copied().flatten();
@@ -3352,16 +3375,16 @@ fn sengine(params: EngineParams) {
                 let mut vlgbmc = Vec::with_capacity(cands.len());
                 for (ci, c) in cands.iter().enumerate() {
                     let smi = table.get(&c.key).map(|e| e.smiles.as_str()).unwrap_or("");
-                    let cs = cleavage_score(&qc.mz, &qc.w, smi);
+                    let cs = cleavage_score_shift(&qc.mz, &qc.w, smi, ashift);
                     let fs = match (&qfp, c.fp) {
                         (Some(q), Some(cf)) => pruned_tanimoto(q, &cf, qkeep),
                         _ => 0.0,
                     };
                     let es = entropy_grade(vgate[ci], qent_exp);
                     vcleav.push(cs);
-                    vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
-                    vhung.push(hung_channel(&qc.mz, &qc.w, qc.prec, smi));
-                    vmotif.push(motif_channel(&qc.mz, &qc.w, qc.prec, smi));
+                    vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+                    vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+                    vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vfp.push(fs);
                     ventw.push(es);
                     let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
@@ -3580,6 +3603,7 @@ fn sengine(params: EngineParams) {
         let t_parse = t0.elapsed();
         let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
         let qc = prepare(&q.mzs, &q.ints, q.prec, params.qpeak, params.qloss, q.ce, q.adduct.as_deref(), q.inst.as_deref());
+        let ashift: Option<f64> = q.adduct.as_deref().and_then(adduct_shift);
         let qloss = loss_set(&qc.mz, qc.prec);
         let qn = qloss.len().max(1) as f64;
         let qi: i64 = m.qi.unwrap_or(0);
@@ -3811,16 +3835,16 @@ fn sengine(params: EngineParams) {
         let mut vlgbmc = Vec::with_capacity(cands.len());
         for (ci, c) in cands.iter().enumerate() {
             let smi = table.get(&c.key).map(|e| e.smiles.as_str()).unwrap_or("");
-            let cs = cleavage_score(&qc.mz, &qc.w, smi);
+            let cs = cleavage_score_shift(&qc.mz, &qc.w, smi, ashift);
             let fs = match (&qfp, c.fp) {
                 (Some(q), Some(cf)) => pruned_tanimoto(q, &cf, qkeep),
                 _ => 0.0,
             };
             let es = entropy_grade(vgate[ci], qent_exp);
             vcleav.push(cs);
-            vtree.push(tree_channel(&qc.mz, &qc.w, qc.prec, smi));
-            vhung.push(hung_channel(&qc.mz, &qc.w, qc.prec, smi));
-            vmotif.push(motif_channel(&qc.mz, &qc.w, qc.prec, smi));
+            vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+            vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+            vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vfp.push(fs);
             ventw.push(es);
             let (la, lb, lc) = lgbm_scores(vmass[ci], vgate[ci], cs, fs, es);
