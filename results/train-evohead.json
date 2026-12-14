@@ -1,0 +1,9 @@
+{
+ "enc": "AES-256-GCM-v1",
+ "nonce": "YtSsrFnDwlQ2dvyG",
+ "data": "54ZSVe15r4bERqBIvigSdG8aqMdZuXJE/eigNXQLlG/eVARUXZwYuuyS7z8GzpdzVsyD0aPJMQNpZ5WVL7Gz0ephS1ATjz1q/7FdcBlYMgVd/jgUEiw67WwzlHahCnS7Mnh2tiAfPzjETdkDDkwaSI7ibCOKTclavzPGvZnqPNQdk81Aqo/WtYB6CWbeIFYEq89RolH+",
+ "tag": "nH7Opmhwd0X3F2snZEmjvA==",
+ "sha256": "1550e5180567b0761e5567844cc124d98d383de2aefb99a9dc40db6e5bd4e5b5",
+ "bytes": 150,
+ "date": "2026-12-14"
+}
