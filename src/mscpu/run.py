@@ -883,7 +883,13 @@ def assemble_row(out, truth, qi, row_order):
     if _SE.get("weak_on"):
         row["weak"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in WEAK_MEMBERS}, WEAK_MEMBERS, WEAK_WEIGHTS))
-    return row, ranked_z, bool(out.get("mass_swap", False))
+        if _SE.get("rankdump_on"):
+        try:
+            _SE["rankdump_lists"][int(qi)] = {m: list(ranked_all.get(m, []) or [])[:25] for m in P_FUSE_MEMBERS}
+            _SE["rankdump_truth"][int(qi)] = truth
+        except Exception:
+            pass
+return row, ranked_z, bool(out.get("mass_swap", False))
 
 
 def mol_group_by_key(selected, qkey_map) -> dict:
@@ -1360,7 +1366,11 @@ def main() -> None:
     _SE["stub_flags"] = _stub
     _SE["fuse"] = ("fusev" in str(getattr(a, "out_suffix", "") or ""))  # P-fusion measurement (suffix-riding, default off; no new workflow inputs)
     _SE["anchor_on"] = ("fusea" in str(getattr(a, "out_suffix", "") or ""))  # anchor-on-best measurement (suffix-riding, default off; no new workflow inputs)
-    _SE["weak_on"] = ("fusew" in str(getattr(a, "out_suffix", "") or ""))  # drop-weak measurement (suffix-riding, default off; no new workflow inputs)
+    _SE["weak_on"] = ("fusew" in str(getattr(a, "out_suffix", "") or ""))
+    _SE["rankdump_on"] = ("rankdump" in str(getattr(a, "out_suffix", "") or ""))  # ranklist dump for fit (suffix-riding, default off, no new workflow inputs)
+    if _SE.get("rankdump_on"):
+        _SE["rankdump_lists"] = {}
+        _SE["rankdump_truth"] = {}  # drop-weak measurement (suffix-riding, default off; no new workflow inputs)
     if a.mask == "class2":
         library, queries, _held = V.split_class2(T, pool, a.n, a.seed, phonebook=_pb)
     elif a.mask == "class3":
@@ -2623,6 +2633,22 @@ def main() -> None:
     _audit_phase("write")
     with open(out_path, "w") as f:
         json.dump(out, f)
+    if _SE.get("rankdump_on"):
+        try:
+            _rd_lists = _SE.get("rankdump_lists", {}) or {}
+            _rd_truth = _SE.get("rankdump_truth", {}) or {}
+            _rd_qkeys = _SE.get("qkey", {}) or {}
+            _rd_qs = sorted(_rd_lists)
+            _rd_out = {"n": len(_rd_qs), "members": list(P_FUSE_MEMBERS),
+                       "qidx": [int(q) for q in _rd_qs],
+                       "qkeys": [str(_rd_qkeys.get(int(q), int(q))) for q in _rd_qs],
+                       "truth": [_rd_truth.get(int(q)) for q in _rd_qs],
+                       "lists": {str(q): {m: (_rd_lists[int(q)].get(m, []) if isinstance(_rd_lists[int(q)], dict) else []) for m in P_FUSE_MEMBERS} for q in _rd_qs}}
+            with open(out_path.replace(".json", "-ranklists.json"), "w") as _rf:
+                json.dump(_rd_out, _rf)
+            print("RANKDUMP n=" + str(len(_rd_qs)), flush=True)
+        except Exception as _rde:
+            print("rankdump skipped (" + str(_rde)[:120] + ")", flush=True)
     try:
         with open(_STATUS_PATH, "a") as sf:
             sf.write("DONE n=" + str(len(rrs["z"])) + "\n")
