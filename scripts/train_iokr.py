@@ -184,6 +184,7 @@ def main():
         Yc = Ytr[s:e].astype(np.float64)
         XtX += Xc.T @ Xc
         XtY += Xc.T @ Yc
+    n_tr = Xtr.shape[0]
     del Xtr, Ytr
 
     best = None
@@ -197,7 +198,7 @@ def main():
         f1, pk, rk = topk_f1(Yho, Yh)
         if best is None or f1 > best[0]:
             best = (f1, pk, rk, lam, W)
-    met = {"n_all": n_all, "n_train": Xtr.shape[0], "n_hold": Xho.shape[0],
+    met = {"n_all": n_all, "n_train": n_tr, "n_hold": Xho.shape[0],
            "skip_tr": sk_tr, "skip_ho": sk_ho, "density": dens,
            "chance_f1": 0.0, "accept": False}
     if best is not None:
