@@ -32,11 +32,18 @@ def main():
     if not recs:
         print("no pairs found", flush=True)
         return 1
-    # shared channels: intersection, sorted for determinism
+    # shared channels: intersection, sorted for determinism.
+    # M279 fix: drop query-level scalars (qbpeak/qion/qinst*/qadslot/qpeak/qloss...).
+    # They are constant per query, so strict-greater rank is vacuously 1 (MRR 1.0)
+    # and they inflate mrr_base to 1.0, making the lift gate impossible. Scored
+    # channels never start with 'q'; anything starting with 'q' is query-level.
     chans = sorted(set(recs[0]["s"]))
     for rec in recs[1:]:
         chans = [c for c in chans if c in rec["s"]]
-    chans = sorted(chans)
+    chans = sorted([c for c in chans if not c.startswith("q")])
+    if not chans:
+        print("no scored channels after q-exclusion", flush=True)
+        return 1
     n0 = len(recs)
     recs = [r for r in recs if any(r["y"])]
     print("files=%d queries=%d kept=%d dropped_allneg=%d D=%d" % (
