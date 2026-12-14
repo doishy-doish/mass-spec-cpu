@@ -73,6 +73,10 @@ def rank_spectrum(qrec, cand_keys, pool_keys, engine, qi, qnm=None, variant: str
 FUSED_MEMBERS = ["hung", "cleav", "motif", "tree", "mass", "gate", "analog", "lgbmb"]
 FUSED_WEIGHTS = {"hung": 4.0, "cleav": 4.0, "motif": 2.0, "tree": 2.0,
                  "mass": 1.0, "gate": 0.5, "analog": 2.0, "lgbmb": 0.5}
+# FIT-WEIGHTS (2026-12-14, RATE-COMPASS item 3): learned RRF-blend over the
+# same 8 fused members (fit on rankdump seed33, honest seed44). Default off.
+FIT_WEIGHTS = {"hung": 2.2236, "cleav": 1.896, "motif": 0.0101, "tree": 1.9393,
+               "mass": 0.0102, "gate": 0.0726, "analog": 0.4749, "lgbmb": 1.3732}
 
 
 # ANCHOR-ON-BEST (salvage of killed hand weights, council-9 #1): lgbmb keeps
@@ -209,6 +213,8 @@ def main() -> None:
                     help="anchor-on-best salvage: union-pool path with ANCHOR_WEIGHTS (lgbmb-led, 1 = on, 0 = off; suffix -fusea rides this, no new workflow inputs)")
     ap.add_argument("--fuse-weak", type=int, default=0,
                     help="drop-weak fuse: union-pool path with DROP_WEIGHTS over DROP_MEMBERS only (lgbmb/hung/cleav, 1 = on, 0 = off; suffix -fusew rides this, no new workflow inputs)")
+    ap.add_argument("--fuse-fit", type=int, default=0,
+                    help="fit-weights fuse: union-pool path with FIT_WEIGHTS over all 8 fused members (1 = on, 0 = off; suffix -fusef rides this, no new workflow inputs)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--csv", default=None,
                     help="also/only write submission.csv (kernel mode)")
@@ -340,7 +346,8 @@ def main() -> None:
         qnm_map = {int(qi): v for qi, v in st2["qnm"] if v is not None}
         anchor_on = int(getattr(a, "fuse_anchor", 0) or 0) == 1
         weak_on = int(getattr(a, "fuse_weak", 0) or 0) == 1
-        fuse_on = (int(a.fuse or 0) == 1) or anchor_on or weak_on
+        fit_on = int(getattr(a, "fuse_fit", 0) or 0) == 1
+        fuse_on = (int(a.fuse or 0) == 1) or anchor_on or weak_on or fit_on
         narrow, wide_lists, spec_ws = [], [], []
         for pos, i in enumerate(gidx):
             i = int(i)
@@ -365,7 +372,7 @@ def main() -> None:
                 if len(union):
                     n_pk, b_pk = _spec_hw(qrec.get("mzs"), qrec.get("ints"))
                     qout = engine.query(R.build_engine_query(qrec, union, pool50(float(Q["prec"][i]), set(union)), i, qnm))
-                    narrow.append(blend_ranked(qout.get("ranked", {}) or {}, DROP_MEMBERS if weak_on else None, DROP_WEIGHTS if weak_on else (ANCHOR_WEIGHTS if anchor_on else None)))
+                    narrow.append(blend_ranked(qout.get("ranked", {}) or {}, DROP_MEMBERS if weak_on else None, DROP_WEIGHTS if weak_on else (FIT_WEIGHTS if fit_on else (ANCHOR_WEIGHTS if anchor_on else None))))
                     spec_ws.append(spectrum_weight(n_pk, b_pk))
             else:
                 cn = pool(qnm, a.ppm)
