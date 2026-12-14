@@ -117,7 +117,16 @@ def blend_ranked(ranked, members=None, weights=None, k=25, base=60.0):
     return sorted(sc, key=lambda kk: -sc[kk])[:k]
 
 
-def spectrum_weight(n_peaks, base_peak):
+def spectrum_weight(n_peaks, base_peak, raw_bpint=None):
+    # B1: prefer the instrument-reported raw base-peak counts (test.parquet
+    # base_peak_intensity; the computed base_peak is always 1.0 post-normalisation).
+    try:
+        r = float(raw_bpint) if raw_bpint is not None else None
+        if r is not None and r == r and r > 0:
+            import math as _m
+            return 1.0 + _m.log1p(r / 1000.0)
+    except Exception:
+        pass
     try:
         b = float(base_peak)
         if b and b == b and b > 0:
@@ -215,6 +224,8 @@ def main() -> None:
                     help="drop-weak fuse: union-pool path with DROP_WEIGHTS over DROP_MEMBERS only (lgbmb/hung/cleav, 1 = on, 0 = off; suffix -fusew rides this, no new workflow inputs)")
     ap.add_argument("--fuse-fit", type=int, default=0,
                     help="fit-weights fuse: union-pool path with FIT_WEIGHTS over all 8 fused members (1 = on, 0 = off; suffix -fusef rides this, no new workflow inputs)")
+    ap.add_argument("--bpint-qw", type=int, default=0,
+                    help="B1: quality-weight fuse-path spectra by raw base_peak_intensity (1 = on, 0 = computed-only legacy path)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--csv", default=None,
                     help="also/only write submission.csv (kernel mode)")
@@ -347,6 +358,7 @@ def main() -> None:
         anchor_on = int(getattr(a, "fuse_anchor", 0) or 0) == 1
         weak_on = int(getattr(a, "fuse_weak", 0) or 0) == 1
         fit_on = int(getattr(a, "fuse_fit", 0) or 0) == 1
+        bpint_qw_on = int(getattr(a, "bpint_qw", 0) or 0) == 1
         fuse_on = (int(a.fuse or 0) == 1) or anchor_on or weak_on or fit_on
         narrow, wide_lists, spec_ws = [], [], []
         for pos, i in enumerate(gidx):
@@ -371,9 +383,15 @@ def main() -> None:
                         break
                 if len(union):
                     n_pk, b_pk = _spec_hw(qrec.get("mzs"), qrec.get("ints"))
+                    _raw_bp = None
+                    if bpint_qw_on:
+                        try:
+                            _raw_bp = (Q.get("bpint") or [None] * len(Q["prec"]))[int(i)]
+                        except Exception:
+                            _raw_bp = None
                     qout = engine.query(R.build_engine_query(qrec, union, pool50(float(Q["prec"][i]), set(union)), i, qnm))
                     narrow.append(blend_ranked(qout.get("ranked", {}) or {}, DROP_MEMBERS if weak_on else None, DROP_WEIGHTS if weak_on else (FIT_WEIGHTS if fit_on else (ANCHOR_WEIGHTS if anchor_on else None))))
-                    spec_ws.append(spectrum_weight(n_pk, b_pk))
+                    spec_ws.append(spectrum_weight(n_pk, b_pk, _raw_bp if bpint_qw_on else None))
             else:
                 cn = pool(qnm, a.ppm)
                 if len(cn):
