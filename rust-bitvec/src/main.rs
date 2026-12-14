@@ -2205,6 +2205,92 @@ pub fn r532_discipline(hung: &[f64], tbm: &[f64], lib: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// K1S soup demotion (H_POSTK1 sim slice, sim-exact constant 0.5).
+/// Standalone post-pass on hung; demote-only (0.5x) candidates whose
+/// formula carries >=2 rare heteroatoms (P/S/F/Cl/Br/I). Unknown or
+/// unparseable formula => untouched hung (fail-closed: never invents rank).
+/// Demoting decoys can only hold-or-improve a CHNO truth's rank (monotonic);
+/// hetero-truth impact is what the falsifier measures (paired l>0 shows it).
+pub fn nrare_of_map(m: &std::collections::BTreeMap<String, u32>) -> bool {
+    let mut n = 0u32;
+    for e in ["P", "S", "F", "Cl", "Br", "I"] {
+        if m.get(e).copied().unwrap_or(0) > 0 {
+            n += 1;
+        }
+    }
+    n >= 2
+}
+
+pub fn nrare_ge2(smiles: &str) -> bool {
+    match formula_counts(smiles) {
+        None => false,
+        Some(m) => nrare_of_map(&m),
+    }
+}
+
+/// Post-pass: vk1s[i] = vhung[i] * 0.5 if flagged else vhung[i].
+pub fn k1s_soup(hung: &[f64], flag: &[bool]) -> Vec<f64> {
+    hung.iter()
+        .enumerate()
+        .map(|(i, h)| {
+            if *flag.get(i).unwrap_or(&false) {
+                h * 0.5
+            } else {
+                *h
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod k1s_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn close(a: &[f64], b: &[f64]) -> bool {
+        a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() < 1e-12)
+    }
+
+    #[test]
+    fn soup_demotes_flagged_only() {
+        let out = k1s_soup(&[0.9, 0.8, 0.7], &[true, false, true]);
+        assert!(close(&out, &[0.45, 0.8, 0.35]), "got {:?}", out);
+    }
+
+    #[test]
+    fn soup_identity_when_clear() {
+        let hung = vec![0.5; 20];
+        let out = k1s_soup(&hung, &[false; 20]);
+        assert!(close(&out, &hung), "clear must be byte-identical");
+    }
+
+    #[test]
+    fn soup_empty_and_single() {
+        assert!(k1s_soup(&[], &[]).is_empty());
+        assert!(close(&k1s_soup(&[0.9], &[true]), &[0.45]));
+        assert!(close(&k1s_soup(&[0.9], &[false]), &[0.9]));
+    }
+
+    #[test]
+    fn nrare_map_counts_distinct_elements() {
+        let mut m = BTreeMap::new();
+        m.insert("P".to_string(), 1);
+        m.insert("S".to_string(), 2);
+        assert!(nrare_of_map(&m));
+        let mut m2 = BTreeMap::new();
+        m2.insert("Cl".to_string(), 3);
+        assert!(!nrare_of_map(&m2), "one distinct rare is not enough");
+        assert!(!nrare_of_map(&BTreeMap::new()));
+    }
+
+    #[test]
+    fn nrare_parse_failclosed() {
+        assert!(!nrare_ge2(""), "empty must not demote");
+        assert!(!nrare_ge2("CCO"), "CHNO ethanol must not demote");
+    }
+}
+
+
 
 #[cfg(test)]
 mod r532c2_tests {
@@ -2783,6 +2869,7 @@ fn fuse_rank(
     let np = col("np"); // N2 NP-likeness: mean log-odds over WL-2 bits (0.0 quarantined)
     let hungce = col("hungce"); // N-CE: hung x CE-band agreement (blind-safe 1.0)
     let tbm = col("tbm"); // TBM-mini: hung x fp-density (candidate-only, standalone)
+    let k1s = col("k1s"); // K1S soup: hung x rare-heteroatom demotion (candidate-only, standalone)
     let motif = col("motif"); // P5 motif vocab: standalone ranked variant (Bit-4c wiring)
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
@@ -2976,6 +3063,7 @@ fn fuse_rank(
         ("np", np),
         ("hungce", hungce),
         ("tbm", tbm),
+        ("k1s", k1s),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -3804,6 +3892,7 @@ fn sengine(params: EngineParams) {
                 let mut vhung = Vec::with_capacity(cands.len());
                 let mut vhungce = Vec::with_capacity(cands.len());
                 let mut vtbm_raw = Vec::with_capacity(cands.len());
+                let mut vnrare: Vec<bool> = Vec::with_capacity(cands.len());
                 let mut vnp = Vec::with_capacity(cands.len());
                 let mut vmotif = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
@@ -3823,6 +3912,7 @@ fn sengine(params: EngineParams) {
                     visco.push(iso_score(&qc.mz, &qc.w, qc.prec, smi));
                     vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+                    vnrare.push(nrare_ge2(smi));
                     vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
                     vtbm_raw.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
                     vnp.push(np_score_smi(smi, np_w.as_ref()));
@@ -3838,6 +3928,8 @@ fn sengine(params: EngineParams) {
 cols.insert("cleav".to_string(), vcleav);
                 cols.insert("iso".to_string(), visco);
                 cols.insert("tree".to_string(), vtree);
+                let vk1s = k1s_soup(&vhung, &vnrare);
+                cols.insert("k1s".to_string(), vk1s);
                 cols.insert("hung".to_string(), vhung);
                 cols.insert("hungce".to_string(), vhungce);
 cols.insert("tbm".to_string(), vtbm);
@@ -3977,6 +4069,8 @@ cols.insert("tbm".to_string(), vtbm);
                     cols.insert("hungce".to_string(), vhungce);
                                         let vlib_spec: Vec<f64> = cols.get("lib").cloned().unwrap_or_default();
                     let vtbm = r532_discipline(&vh, &vtbm_raw, &vlib_spec);
+                    let vk1s: Vec<f64> = vh.iter().zip(cands.iter()).map(|(h, c)| if nrare_ge2(&c.smiles) { h * 0.5 } else { *h }).collect();
+                    cols.insert("k1s".to_string(), vk1s);
 cols.insert("tbm".to_string(), vtbm);
                 }
             }
@@ -4332,6 +4426,7 @@ cols.insert("tbm".to_string(), vtbm);
         let mut vhung = Vec::with_capacity(cands.len());
         let mut vhungce = Vec::with_capacity(cands.len());
         let mut vtbm_raw = Vec::with_capacity(cands.len());
+        let mut vnrare: Vec<bool> = Vec::with_capacity(cands.len());
         let mut vnp = Vec::with_capacity(cands.len());
         let mut vmotif = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
@@ -4350,6 +4445,7 @@ cols.insert("tbm".to_string(), vtbm);
             vcleav.push(cs);
             vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+            vnrare.push(nrare_ge2(smi));
             vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
             vtbm_raw.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
             vnp.push(np_score_smi(smi, np_w.as_ref()));
@@ -4366,6 +4462,8 @@ cols.insert("cleav".to_string(), vcleav);
         cols.insert("iso".to_string(), visco);
         cols.insert("tree".to_string(), vtree);
         cols.insert("jhung".to_string(), vhung.clone());
+        let vk1s = k1s_soup(&vhung, &vnrare);
+        cols.insert("k1s".to_string(), vk1s);
         cols.insert("hung".to_string(), vhung);
         cols.insert("hungce".to_string(), vhungce);
 cols.insert("tbm".to_string(), vtbm);
