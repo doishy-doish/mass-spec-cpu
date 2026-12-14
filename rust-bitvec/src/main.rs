@@ -43,6 +43,7 @@ mod boundary;
 #[allow(dead_code)]
 mod slim;
 mod fp_feats;
+mod np;
 mod lgbm;
 mod bits;
 mod slimbuild;
@@ -80,11 +81,12 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 35] = [
+const VARIANTS: [&str; 36] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
     "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung", "motif", "lgbmr",
     "jhung",
+    "np",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -451,6 +453,25 @@ fn iso_score(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
 /// scores hungarian assignment ONCE on the union query peaks per molecule
 /// instead of per-spectrum + RRF. Parity: scratch/send/joint.py +
 /// scratch/logs/n11-union-parity.json 4/4 PASS.
+/// N2 NP-likeness per-candidate score: mean log-odds over WL-2 bits.
+/// None table or empty SMILES -> 0.0 (quarantined, never demotes).
+fn np_score_smi(smi: &str, w: Option<&Vec<f32>>) -> f64 {
+    let t = match w {
+        Some(t) if !smi.is_empty() => t,
+        _ => return 0.0,
+    };
+    let words = wl2_bits_4096(smi);
+    let mut bits: Vec<u16> = Vec::new();
+    for (wi, word) in words.iter().enumerate() {
+        let mut b = *word;
+        while b != 0 {
+            bits.push((wi * 64 + b.trailing_zeros() as usize) as u16);
+            b &= b - 1;
+        }
+    }
+    np::np_score_bits(&bits, t) as f64
+}
+
 fn joint_union_peaks(spectra: &[(&[f64], &[f64])]) -> (Vec<f64>, Vec<f64>) {
     let mut out: Vec<(f64, f64)> = Vec::new();
     for (mzs, ints) in spectra.iter() {
@@ -878,6 +899,11 @@ struct EngineParams {
     /// quarantined at 0.0 (safe default until weights land).
     #[serde(default)]
     fp_weights: Option<String>,
+    /// N2 NP log-odds table (data/np_W.bin layout, written by
+    /// scripts/build_nptables.py on acceptance). None = np channel stays
+    /// quarantined at 0.0 (safe default until tables land).
+    #[serde(default)]
+    np_weights: Option<String>,
     /// Phase 2: trained LightGBM ranker (data/lgbm_model.txt layout,
     /// written by scripts/train_lgbm.py on acceptance). None = lgbmr
     /// channel stays quarantined at 0.0 (safe default until weights land).
@@ -921,6 +947,7 @@ impl EngineParams {
             store: None,
             held: Vec::new(),
             fp_weights: None,
+            np_weights: None,
             lgbm_model: None,
             lgbm_features: None,
         }
@@ -2526,6 +2553,7 @@ fn fuse_rank(
     let tree = col("tree"); // P2 tree-scorer: standalone ranked variant (Bit-2 cols)
     let hung = col("hung"); // P4 Hungarian assignment: standalone ranked variant
     let jhung = col("jhung"); // N11 union-once S1-equals-hung; multi-spectra differ in mol path
+    let np = col("np"); // N2 NP-likeness: mean log-odds over WL-2 bits (0.0 quarantined)
     let motif = col("motif"); // P5 motif vocab: standalone ranked variant (Bit-4c wiring)
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
@@ -2716,6 +2744,7 @@ fn fuse_rank(
         ("hung", hung),
         ("motif", motif),
         ("jhung", jhung),
+        ("np", np),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -3536,10 +3565,13 @@ fn sengine(params: EngineParams) {
                 // S2 cleavage + Q6 entw + hand-set stumps (computed, additive).
                 // fp LIVE when weights are loaded (trained MLP), else zeros.
                 let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
+                // N2 NP table (data/np_W.bin). None = quarantined zeros.
+                let np_w: Option<Vec<f32>> = params.np_weights.as_ref().and_then(|p| np::load_np_weights(p).ok());
                 let mut vcleav = Vec::with_capacity(cands.len());
                 let mut visco = Vec::with_capacity(cands.len());
                 let mut vtree = Vec::with_capacity(cands.len());
                 let mut vhung = Vec::with_capacity(cands.len());
+                let mut vnp = Vec::with_capacity(cands.len());
                 let mut vmotif = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
                 let mut ventw = Vec::with_capacity(cands.len());
@@ -3558,6 +3590,7 @@ fn sengine(params: EngineParams) {
                     visco.push(iso_score(&qc.mz, &qc.w, qc.prec, smi));
                     vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+                    vnp.push(np_score_smi(smi, np_w.as_ref()));
                     vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vfp.push(fs);
                     ventw.push(es);
@@ -3570,6 +3603,7 @@ fn sengine(params: EngineParams) {
                 cols.insert("iso".to_string(), visco);
                 cols.insert("tree".to_string(), vtree);
                 cols.insert("hung".to_string(), vhung);
+                cols.insert("np".to_string(), vnp);
                 cols.insert("motif".to_string(), vmotif);
                 cols.insert("fp".to_string(), vfp);
                 cols.insert("entw".to_string(), ventw);
@@ -3673,6 +3707,18 @@ fn sengine(params: EngineParams) {
                 }
                 for cols in per_spec.iter_mut() {
                     cols.insert("jhung".to_string(), vjhung.clone());
+                }
+            }
+            // N2 NP-likeness: per-candidate, unconditional (not union-dependent).
+            // Identical values in every per_spec entry; None table -> 0.0.
+            {
+                let mut vnp = Vec::with_capacity(cands.len());
+                for c in &cands {
+                    let smi = table.get(&c.key).map(|e| e.smiles.as_str()).unwrap_or("");
+                    vnp.push(np_score_smi(smi, np_w.as_ref()));
+                }
+                for cols in per_spec.iter_mut() {
+                    cols.insert("np".to_string(), vnp.clone());
                 }
             }
             let keys: Vec<String> = cands.iter().map(|c| c.key.clone()).collect();
@@ -4018,10 +4064,13 @@ fn sengine(params: EngineParams) {
         });
         let qkeep: &[u32] = fp_model.as_ref().map(|m| m.keep.as_slice()).unwrap_or(&[]);
         let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
+        // N2 NP table (data/np_W.bin). None = quarantined zeros.
+        let np_w: Option<Vec<f32>> = params.np_weights.as_ref().and_then(|p| np::load_np_weights(p).ok());
         let mut vcleav = Vec::with_capacity(cands.len());
         let mut visco = Vec::with_capacity(cands.len());
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vhung = Vec::with_capacity(cands.len());
+        let mut vnp = Vec::with_capacity(cands.len());
         let mut vmotif = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
         let mut ventw = Vec::with_capacity(cands.len());
@@ -4039,6 +4088,7 @@ fn sengine(params: EngineParams) {
             vcleav.push(cs);
             vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+            vnp.push(np_score_smi(smi, np_w.as_ref()));
             vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vfp.push(fs);
             ventw.push(es);
@@ -4052,6 +4102,7 @@ fn sengine(params: EngineParams) {
         cols.insert("tree".to_string(), vtree);
         cols.insert("jhung".to_string(), vhung.clone());
         cols.insert("hung".to_string(), vhung);
+        cols.insert("np".to_string(), vnp);
         cols.insert("motif".to_string(), vmotif);
         cols.insert("fp".to_string(), vfp);
         cols.insert("entw".to_string(), ventw);
@@ -4993,8 +5044,9 @@ mod engine_tests {
 
     #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 35);
+        assert_eq!(VARIANTS.len(), 36);
         assert!(VARIANTS.contains(&"jhung"));
+        assert!(VARIANTS.contains(&"np"));
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
         assert!(VARIANTS.contains(&"tree"));
