@@ -90,6 +90,12 @@ ANCHOR_WEIGHTS = {"lgbmb": 4.0, "hung": 1.0, "cleav": 1.0, "motif": 0.5,
 # off: off path is byte-identical (no new keys, no new compute).
 WEAK_MEMBERS = ["lgbmb", "hung", "cleav"]
 WEAK_WEIGHTS = {"lgbmb": 4.0, "hung": 1.0, "cleav": 1.0}
+# FIT-WEIGHTS (2026-12-14, RATE-COMPASS item 3): learned RRF-blend over all 8
+# fused members (fit on rankdump seed33, honest seed44). Suffix-riding
+# ("fusef"), default off: off path is byte-identical (no new keys, no compute).
+FIT_MEMBERS = ["hung", "cleav", "motif", "tree", "mass", "gate", "analog", "lgbmb"]
+FIT_WEIGHTS = {"hung": 2.2236, "cleav": 1.896, "motif": 0.0101, "tree": 1.9393,
+               "mass": 0.0102, "gate": 0.0726, "analog": 0.4749, "lgbmb": 1.3732}
 
 
 def p_fuse_ranked(ranked_by_variant, members=None, weights=None, k=25, base=60.0):
@@ -883,6 +889,9 @@ def assemble_row(out, truth, qi, row_order):
     if _SE.get("weak_on"):
         row["weak"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in WEAK_MEMBERS}, WEAK_MEMBERS, WEAK_WEIGHTS))
+    if _SE.get("fit_on"):
+        row["fit"] = M.reciprocal_rank(
+            truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in FIT_MEMBERS}, FIT_MEMBERS, FIT_WEIGHTS))
     if _SE.get("rankdump_on"):
         try:
             _SE["rankdump_lists"][int(qi)] = {m: list(ranked_all.get(m, []) or [])[:25] for m in P_FUSE_MEMBERS}
@@ -1367,6 +1376,7 @@ def main() -> None:
     _SE["fuse"] = ("fusev" in str(getattr(a, "out_suffix", "") or ""))  # P-fusion measurement (suffix-riding, default off; no new workflow inputs)
     _SE["anchor_on"] = ("fusea" in str(getattr(a, "out_suffix", "") or ""))  # anchor-on-best measurement (suffix-riding, default off; no new workflow inputs)
     _SE["weak_on"] = ("fusew" in str(getattr(a, "out_suffix", "") or ""))
+    _SE["fit_on"] = ("fusef" in str(getattr(a, "out_suffix", "") or ""))  # fit-weights measurement (suffix-riding, default off; no new workflow inputs)
     _SE["rankdump_on"] = ("rankdump" in str(getattr(a, "out_suffix", "") or ""))  # ranklist dump for fit (suffix-riding, default off, no new workflow inputs)
     if _SE.get("rankdump_on"):
         _SE["rankdump_lists"] = {}
@@ -2403,7 +2413,7 @@ def main() -> None:
 
     _audit_phase("subscore")
     preds: dict = {}
-    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else [])
+    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else []) + (["fit"] if _SE.get("fit_on") else [])
     rrs: dict = {v: [] for v in _VLIST}
     pools: list = []
     qidx: list = []
@@ -2630,6 +2640,8 @@ def main() -> None:
         out["mrr_anchor"] = _avg(rrs.get("anchor", []))
     if _SE.get("weak_on"):
         out["mrr_weak"] = _avg(rrs.get("weak", []))
+    if _SE.get("fit_on"):
+        out["mrr_fit"] = _avg(rrs.get("fit", []))
     _audit_phase("write")
     with open(out_path, "w") as f:
         json.dump(out, f)
