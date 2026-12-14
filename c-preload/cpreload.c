@@ -50,7 +50,7 @@ static void json_emit_str(FILE *o, const char *s){
   for(const unsigned char *p=(const unsigned char*)s; *p; p++){
     unsigned char c=*p;
     if(c=='"') fputs("\"",o);
-    else if(c=='\') fputs("\\",o);
+    else if(c=='\\') fputs("\\",o);
     else if(c=='\b') fputs("\b",o);
     else if(c=='\f') fputs("\f",o);
     else if(c=='\n') fputs("\n",o);
