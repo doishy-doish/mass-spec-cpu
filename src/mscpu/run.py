@@ -884,12 +884,12 @@ def assemble_row(out, truth, qi, row_order):
         row["weak"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in WEAK_MEMBERS}, WEAK_MEMBERS, WEAK_WEIGHTS))
         if _SE.get("rankdump_on"):
-        try:
-            _SE["rankdump_lists"][int(qi)] = {m: list(ranked_all.get(m, []) or [])[:25] for m in P_FUSE_MEMBERS}
-            _SE["rankdump_truth"][int(qi)] = truth
-        except Exception:
-            pass
-return row, ranked_z, bool(out.get("mass_swap", False))
+            try:
+                _SE["rankdump_lists"][int(qi)] = {m: list(ranked_all.get(m, []) or [])[:25] for m in P_FUSE_MEMBERS}
+                _SE["rankdump_truth"][int(qi)] = truth
+            except Exception:
+                pass
+    return row, ranked_z, bool(out.get("mass_swap", False))
 
 
 def mol_group_by_key(selected, qkey_map) -> dict:
