@@ -1,0 +1,33 @@
+STARTED mask=class2 shard=6
+ENGINE-UP ok=True size=11969432 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=37 memavail_mb=14465
+PHASE load rss_mb=6405 memavail_mb=8684
+PHASE split rss_mb=6567 memavail_mb=8426
+PHASE skeys rss_mb=6593 memavail_mb=8410
+PHASE select rss_mb=7313 memavail_mb=7482
+LEAKAUDIT truths=25 skeyset=25 cand=25 pool=0 libspec=0 libmeta=25 subspec=0 submeta=25
+LEAKROW BOHAZJVZQDNGDL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW BPOHBVDPYYBGHC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW CQYJEPCPEVFSKC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW DGSOSCRSMFSUDB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW DNJLKRYRKPMGAC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FGFGHEPVJTUCRT skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HOOUVGKFZGJBOA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HPPXDLMDOJVDMH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KNIOGAOSNJJMFR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW MVALREMLXOYSPF skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW MYONOFUTXWPCDH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW PVQSGFMHQQNSFB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QJGGNSNWUNCAOF skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW REMZAMGPXDXRCX skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RFDHNTARSCEICO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RGABDSADSJTXCG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW UCCXVPGJRDYFQZ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW UWOZCGKGLOFJPR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW VQGPWELSQNWYNA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WPOOXQUPMMONNW skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WQOXTRPIGLTLPV skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WWDJGNVJOKXVTQ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW YPVLVCKEXNMRFC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ZFZUSPUVDRLPFT skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ZHUYIVJKQVTSGQ skeyset=1 cand=1 pool=0 lib=meta sub=meta
