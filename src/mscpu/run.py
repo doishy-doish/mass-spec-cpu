@@ -83,6 +83,15 @@ ANCHOR_WEIGHTS = {"lgbmb": 4.0, "hung": 1.0, "cleav": 1.0, "motif": 0.5,
                   "tree": 0.5, "analog": 0.5, "mass": 0.25, "gate": 0.125}
 
 
+# DROP-WEAK measurement (2026-12-14, RATE-COMPASS item 2): dilution-is-
+# everything test over the three members that ever beat 0.47 on the shipped
+# path (lgbmb/hung/cleav); predict.py --fuse-weak is the shipping vehicle,
+# this is the paired-decision instrument. Suffix-riding ("fusew"), default
+# off: off path is byte-identical (no new keys, no new compute).
+WEAK_MEMBERS = ["lgbmb", "hung", "cleav"]
+WEAK_WEIGHTS = {"lgbmb": 4.0, "hung": 1.0, "cleav": 1.0}
+
+
 def p_fuse_ranked(ranked_by_variant, members=None, weights=None, k=25, base=60.0):
     """Weighted RRF 1/(base+rank) over member ranked lists. Same rule/shape as
     predict.py P-fusion (one math, two call sites; mirror-tested equal).
@@ -871,6 +880,9 @@ def assemble_row(out, truth, qi, row_order):
     if _SE.get("anchor_on"):
         row["anchor"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in P_FUSE_MEMBERS}, P_FUSE_MEMBERS, ANCHOR_WEIGHTS))
+    if _SE.get("weak_on"):
+        row["weak"] = M.reciprocal_rank(
+            truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in WEAK_MEMBERS}, WEAK_MEMBERS, WEAK_WEIGHTS))
     return row, ranked_z, bool(out.get("mass_swap", False))
 
 
@@ -1348,6 +1360,7 @@ def main() -> None:
     _SE["stub_flags"] = _stub
     _SE["fuse"] = ("fusev" in str(getattr(a, "out_suffix", "") or ""))  # P-fusion measurement (suffix-riding, default off; no new workflow inputs)
     _SE["anchor_on"] = ("fusea" in str(getattr(a, "out_suffix", "") or ""))  # anchor-on-best measurement (suffix-riding, default off; no new workflow inputs)
+    _SE["weak_on"] = ("fusew" in str(getattr(a, "out_suffix", "") or ""))  # drop-weak measurement (suffix-riding, default off; no new workflow inputs)
     if a.mask == "class2":
         library, queries, _held = V.split_class2(T, pool, a.n, a.seed, phonebook=_pb)
     elif a.mask == "class3":
@@ -2380,7 +2393,7 @@ def main() -> None:
 
     _audit_phase("subscore")
     preds: dict = {}
-    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else [])
+    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else [])
     rrs: dict = {v: [] for v in _VLIST}
     pools: list = []
     qidx: list = []
@@ -2605,6 +2618,8 @@ def main() -> None:
         out["mrr_fused"] = _avg(rrs.get("fused", []))
     if _SE.get("anchor_on"):
         out["mrr_anchor"] = _avg(rrs.get("anchor", []))
+    if _SE.get("weak_on"):
+        out["mrr_weak"] = _avg(rrs.get("weak", []))
     _audit_phase("write")
     with open(out_path, "w") as f:
         json.dump(out, f)
