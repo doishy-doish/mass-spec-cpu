@@ -1,0 +1,2 @@
+GREEN
+results/class2-15-isos15.json engine=rust n=25 mrr=0.0905 lib=0.0493 analog=0.2377 stein=0.0493 mass=0.0968 cleav=0.4584 fp=0.0926 entw=0.0741 lgbmb=0.4751 zw=0.0905 swap=0.120 pure=0.0587 libce=0.0498 ent=0.0493 gate=0.0741 tani_top1=0.2985 tani_best=0.6528 tani_med=0.8113 tani_hit08=0.5200 tani_shuf=0.2389 qhit_lib=0000000110100011000000000 qhit_z=0100101111100011000000100
