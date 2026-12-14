@@ -56,7 +56,7 @@ static void json_emit_str(FILE *o, const char *s){
     else if(c=='\n') fputs("\n",o);
     else if(c=='\r') fputs("\r",o);
     else if(c=='\t') fputs("\t",o);
-    else if(c<0x20){ fprintf(o,"\u%04x",c); }
+    else if(c<0x20){ fprintf(o,"\\u%04x",c); }
     else fputc(c,o);
   }
   fputc('"',o);
