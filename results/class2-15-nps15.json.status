@@ -1,0 +1,50 @@
+STARTED mask=class2 shard=15
+ENGINE-UP ok=True size=12012584 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=37 memavail_mb=14500
+PHASE load rss_mb=6408 memavail_mb=8325
+PHASE split rss_mb=6564 memavail_mb=8294
+PHASE skeys rss_mb=6589 memavail_mb=8295
+PHASE select rss_mb=7318 memavail_mb=7564
+LEAKAUDIT truths=25 skeyset=25 cand=25 pool=0 libspec=0 libmeta=25 subspec=0 submeta=25
+LEAKROW CAPLNSQZFVSWOH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ILMSDENEOALIIN skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW IWWPWUVDUQNCNR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW JVGLENYCLWASHE skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KCYCNVZWSPPEBK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW LAJLZYJPCBNSOB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW OAMZFJZKMRZUHY skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW OKAAYWMIPPLKIZ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW OUMQJCANVMAEAK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW PIWVISRPTWDCNH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QREBNLMDDBQBKE skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QWFZPBCBQNCPJA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RLUUCPVEQXGZTQ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ROHCUOJFSVCFKJ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RZSSBQIPLMMYHK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RZZZEWRCETWQBB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW SLGYIJISOJEHIS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW UWABBQNMOGRCTH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW UZGLDMWPJMJPNI skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW VDDSZLAPBJPJFS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WBSQNTVYKHEGLG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WMOCCSCVSDQABA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW XGBIRPFBYPYDOC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW XHZJRQXTVQIPGH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ZNKIPZNWMVDXKU skeyset=1 cand=1 pool=0 lib=meta sub=meta
+PHASE preload rss_mb=7294 memavail_mb=6467
+PRECOMPUTE-DONE queries=25
+QUERY done=2 of=25
+QUERY done=4 of=25
+QUERY done=6 of=25
+QUERY done=8 of=25
+QUERY done=10 of=25
+QUERY done=12 of=25
+QUERY done=14 of=25
+QUERY done=16 of=25
+QUERY done=18 of=25
+QUERY done=20 of=25
+QUERY done=22 of=25
+QUERY done=24 of=25
+PHASE subscore rss_mb=1076 memavail_mb=12724
+PHASE write rss_mb=1076 memavail_mb=12755
+DONE n=25
