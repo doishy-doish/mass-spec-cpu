@@ -80,10 +80,11 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 34] = [
+const VARIANTS: [&str; 35] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
     "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung", "motif", "lgbmr",
+    "jhung",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -445,11 +446,11 @@ fn iso_score(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
     (1.0 - ((pred - obs_lin).abs() / 0.10).min(1.0)).max(0.0).min(1.0)
 }
 
-#[allow(dead_code)]
-/// N11 joint union (2026-12-14, measure-only first): union candidate/query
-/// peak lists across spectra (tol-merge 0.02, max intensity, mz-sorted).
-/// Pure; no call sites yet (dead code). Parity: scratch/send/joint.py +
-/// scratch/logs/n11-union-parity.json 4/4 PASS. Scoring use owed separately.
+/// N11 joint union (2026-12-14): union peak lists across spectra (tol-merge
+/// 0.02, max intensity, mz-sorted). Pure. Scoring use: the jhung variant
+/// scores hungarian assignment ONCE on the union query peaks per molecule
+/// instead of per-spectrum + RRF. Parity: scratch/send/joint.py +
+/// scratch/logs/n11-union-parity.json 4/4 PASS.
 fn joint_union_peaks(spectra: &[(&[f64], &[f64])]) -> (Vec<f64>, Vec<f64>) {
     let mut out: Vec<(f64, f64)> = Vec::new();
     for (mzs, ints) in spectra.iter() {
@@ -3243,6 +3244,11 @@ fn sengine(params: EngineParams) {
             let t_cands = t0.elapsed();
             // Per-spectrum: qc + funnel + hits + channels (same math as single).
             let mut per_spec: Vec<HashMap<String, Vec<f64>>> = Vec::with_capacity(qs.len());
+            // N11 scoring-use: collect cleaned query peaks per spectrum for the
+            // post-loop union; first spectrum pins prec/adduct-shift.
+            let mut qunion_src: Vec<(Vec<f64>, Vec<f64>)> = Vec::with_capacity(qs.len());
+            let mut jprec: f64 = 0.0;
+            let mut jshift: Option<f64> = None;
             let mut pool_union: usize = 0;
             let mut mass_swap_any = false;
             let mut neutrals: Vec<Option<f64>> = cands.iter().map(|c| c.neutral).collect();
@@ -3250,6 +3256,11 @@ fn sengine(params: EngineParams) {
             for (si, q) in qs.iter().enumerate() {
                 let qc = prepare(&q.mzs, &q.ints, q.prec, params.qpeak, params.qloss, q.ce, q.adduct.as_deref(), q.inst.as_deref());
                 let ashift: Option<f64> = q.adduct.as_deref().and_then(adduct_shift);
+                qunion_src.push((qc.mz.clone(), qc.w.clone()));
+                if si == 0 {
+                    jprec = qc.prec;
+                    jshift = ashift;
+                }
                 let qloss = loss_set(&qc.mz, qc.prec);
                 let qn = qloss.len().max(1) as f64;
                 let qnm: Option<f64> = qnms.get(si).copied().flatten();
@@ -3441,7 +3452,6 @@ fn sengine(params: EngineParams) {
                     };
                     let es = entropy_grade(vgate[ci], qent_exp);
                     vcleav.push(cs);
-            visco.push(iso_score(&qc.mz, &qc.w, qc.prec, smi));
                     visco.push(iso_score(&qc.mz, &qc.w, qc.prec, smi));
                     vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
@@ -3542,6 +3552,25 @@ fn sengine(params: EngineParams) {
                 }
                 per_spec.push(cols);
                 let _ = qis.get(si);
+            }
+            // N11 scoring-use (jhung: standalone ranked, NOT fused anywhere).
+            // Union query peaks scored once per molecule; identical values in
+            // every per_spec entry so RRF-across-spectra preserves union order.
+            // S=1: union is identity (sorted), matching single-path jhung.
+            if !qunion_src.is_empty() {
+                let slices: Vec<(&[f64], &[f64])> = qunion_src
+                    .iter()
+                    .map(|(a, b)| (a.as_slice(), b.as_slice()))
+                    .collect();
+                let (uqmz, uqw) = joint_union_peaks(&slices);
+                let mut vjhung = Vec::with_capacity(cands.len());
+                for c in &cands {
+                    let smi = table.get(&c.key).map(|e| e.smiles.as_str()).unwrap_or("");
+                    vjhung.push(hung_channel_shift(&uqmz, &uqw, jprec, smi, jshift));
+                }
+                for cols in per_spec.iter_mut() {
+                    cols.insert("jhung".to_string(), vjhung.clone());
+                }
             }
             let keys: Vec<String> = cands.iter().map(|c| c.key.clone()).collect();
             let mut ranked = fuse_molecule_rrf(&per_spec, &keys, fp_live);
@@ -3918,6 +3947,7 @@ fn sengine(params: EngineParams) {
         cols.insert("cleav".to_string(), vcleav);
         cols.insert("iso".to_string(), visco);
         cols.insert("tree".to_string(), vtree);
+        cols.insert("jhung".to_string(), vhung.clone());
         cols.insert("hung".to_string(), vhung);
         cols.insert("motif".to_string(), vmotif);
         cols.insert("fp".to_string(), vfp);
