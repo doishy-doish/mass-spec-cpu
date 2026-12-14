@@ -117,6 +117,27 @@ def p_fuse_ranked(ranked_by_variant, members=None, weights=None, k=25, base=60.0
             seen.add(key)
             sc[key] = sc.get(key, 0.0) + w / (base + (i + 1))
     return sorted(sc, key=lambda kk: -sc[kk])[:k]
+def adct_rerank(ranked, qadduct, key2adduct, keep1=True):
+    """Adduct-consistency boost (P6-ADCT, 2026-12-14): stable re-rank of an
+    already-ranked list; candidates whose first-occurrence train adduct equals
+    the query adduct move ahead of non-matching ones. Recall-locked (re-rank
+    only, never drops) and KEEP1-strict (rank1 never moves). Missing query
+    adduct or empty map -> unchanged list. Pure, testable."""
+    ranked = list(ranked or [])
+    if len(ranked) < 2:
+        return ranked
+    if qadduct is None or qadduct in ("", "None"):
+        return ranked
+    if not key2adduct:
+        return ranked
+    if keep1:
+        head, tail = ranked[0], ranked[1:]
+    else:
+        head, tail = None, list(ranked)
+    order = sorted(range(len(tail)),
+                   key=lambda i: (0 if key2adduct.get(str(tail[i])) == qadduct else 1, i))
+    boosted = [tail[i] for i in order]
+    return ([head] + boosted) if keep1 else boosted
 
 def oracle_aggregates(z_ranks, pool_hits, recall_hits):
     """ORACLE staged-truth aggregates over per-query z truth ranks.
@@ -937,6 +958,12 @@ def assemble_row(out, truth, qi, row_order):
     if _SE.get("fit_on"):
         row["fit"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in FIT_MEMBERS}, FIT_MEMBERS, FIT_WEIGHTS))
+    if _SE.get("adct_on"):
+        _fitr = p_fuse_ranked({m: ranked_all.get(m, []) for m in FIT_MEMBERS}, FIT_MEMBERS, FIT_WEIGHTS)
+        try:
+            row["adct"] = M.reciprocal_rank(truth, adct_rerank(_fitr, (_SE.get("qadduct") or {}).get(qi), _SE.get("key2adduct") or {}))
+        except Exception:
+            row["adct"] = M.reciprocal_rank(truth, _fitr)
     if _SE.get("rankdump_on"):
         try:
             _SE["rankdump_lists"][int(qi)] = {m: list(ranked_all.get(m, []) or [])[:25] for m in P_FUSE_MEMBERS}
@@ -1426,6 +1453,7 @@ def main() -> None:
     _SE["anchor_on"] = ("fusea" in str(getattr(a, "out_suffix", "") or ""))  # anchor-on-best measurement (suffix-riding, default off; no new workflow inputs)
     _SE["weak_on"] = ("fusew" in str(getattr(a, "out_suffix", "") or ""))
     _SE["fit_on"] = ("fusef" in str(getattr(a, "out_suffix", "") or ""))  # fit-weights measurement (suffix-riding, default off; no new workflow inputs)
+    _SE["adct_on"] = ("adct" in str(getattr(a, "out_suffix", "") or ""))  # P6 adduct-consistency boost over FIT blend (suffix-riding, default off; no new workflow inputs)
     _SE["bpint_on"] = ("bpint" in str(getattr(a, "out_suffix", "") or ""))  # B1 quality weighting (suffix-riding, default off; no new workflow inputs)
     _SE["rankdump_on"] = ("rankdump" in str(getattr(a, "out_suffix", "") or ""))  # ranklist dump for fit (suffix-riding, default off, no new workflow inputs)
     if _SE.get("rankdump_on"):
@@ -1644,6 +1672,7 @@ def main() -> None:
     for _kk, _ad in zip(_k14s, _ad_list):
         if _kk not in key2adduct and _ad not in ("", "None"):
             key2adduct[_kk] = _ad
+    _SE["key2adduct"] = key2adduct
     if S is not None:
         _ce_list = nh.asarray_f64(S["ce"])
     else:
@@ -2508,7 +2537,7 @@ def main() -> None:
 
     _audit_phase("subscore")
     preds: dict = {}
-    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else []) + (["fit"] if _SE.get("fit_on") else []) + (["b1"] if _SE.get("bpint_on") else [])
+    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else []) + (["fit"] if _SE.get("fit_on") else []) + (["adct"] if _SE.get("adct_on") else []) + (["b1"] if _SE.get("bpint_on") else [])
     rrs: dict = {v: [] for v in _VLIST}
     pools: list = []
     qidx: list = []
@@ -2737,6 +2766,8 @@ def main() -> None:
         out["mrr_weak"] = _avg(rrs.get("weak", []))
     if _SE.get("fit_on"):
         out["mrr_fit"] = _avg(rrs.get("fit", []))
+    if _SE.get("adct_on"):
+        out["mrr_adct"] = _avg(rrs.get("adct", []))
     if _SE.get("bpint_on"):
         out["mrr_b1"] = _avg(rrs.get("b1", []))
     _audit_phase("write")
