@@ -5,7 +5,7 @@ Usage: python3 c-preload/parity.py --slim-dir data/slim --cbin ./cpreload --n 20
 Exit 0 PASS, 1 FAIL with first divergence.
 """
 import argparse, json, struct, subprocess, sys, os
-sys.path.insert(0, "py")
+sys.path.insert(0, "src")
 from mscpu import slim as SL
 from mscpu import run as R
 
