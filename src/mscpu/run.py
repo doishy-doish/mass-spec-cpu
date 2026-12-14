@@ -2689,6 +2689,7 @@ def main() -> None:
             "mrr_jhung": _avg(rrs.get("jhung", [])),
             "mrr_np": _avg(rrs.get("np", [])),
             "mrr_hungce": _avg(rrs.get("hungce", [])),
+            "mrr_tbm": _avg(rrs.get("tbm", [])),
             "mrr_motif": _avg(rrs.get("motif", [])),
             "mrr_cleav": _avg(rrs.get("cleav", [])),
             "mrr_fp": _avg(rrs.get("fp", [])),
