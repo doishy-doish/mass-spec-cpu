@@ -2168,6 +2168,109 @@ fn tbm_channel(hung: f64, cfp: Option<[u64; 32]>) -> f64 {
     tbm_adjust(hung, tbm_fp_density(cfp))
 }
 
+pub fn r532_discipline(hung: &[f64], tbm: &[f64], lib: &[f64]) -> Vec<f64> {
+    const CAP: usize = 15;
+    const LIB_GUARD: f64 = 0.825;
+    const MARGIN: f64 = 0.02;
+    let n = hung.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    // coarse order by hung desc (stable)
+    let mut ord: Vec<usize> = (0..n).collect();
+    ord.sort_by(|&a, &b| {
+        hung[b]
+            .partial_cmp(&hung[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    // LIB_GUARD: confident coarse leader -> keep coarse (fail-closed)
+    if lib.get(ord[0]).copied().unwrap_or(0.0) >= LIB_GUARD {
+        return hung.to_vec();
+    }
+    // CAP15: only coarse top-K are adjustable; rest keep hung
+    let k = CAP.min(n);
+    // margin: adjusted winner must beat runner-up by MARGIN else keep coarse
+    let mut top: Vec<usize> = ord[..k].to_vec();
+    top.sort_by(|&a, &b| {
+        tbm[b]
+            .partial_cmp(&tbm[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    if top.len() >= 2 && tbm[top[0]] - tbm[top[1]] < MARGIN {
+        return hung.to_vec();
+    }
+    let in_top = |i: usize| ord[..k].contains(&i);
+    (0..n)
+        .map(|i| if in_top(i) { tbm[i] } else { hung[i] })
+        .collect()
+}
+
+
+#[cfg(test)]
+mod r532c2_tests {
+    use super::*;
+
+    fn close(a: &[f64], b: &[f64]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-12)
+    }
+
+    #[test]
+    fn guard_skip_is_byte_identical_to_coarse() {
+        let hung = vec![0.9, 0.8, 0.7];
+        let out = r532_discipline(&hung, &[0.5, 0.85, 0.6], &[0.9, 0.4, 0.4]);
+        assert!(close(&out, &hung));
+    }
+
+    #[test]
+    fn guard_boundary() {
+        let hung = vec![0.9, 0.8, 0.7];
+        let tbm = vec![0.5, 0.85, 0.6];
+        // 0.825 trips (>=); 0.8249 adjusts
+        assert!(close(
+            &r532_discipline(&hung, &tbm, &[0.825, 0.4, 0.4]),
+            &hung
+        ));
+        assert!(close(
+            &r532_discipline(&hung, &tbm, &[0.8249, 0.4, 0.4]),
+            &tbm
+        ));
+    }
+
+    #[test]
+    fn margin_fail_closed_and_boundary() {
+        let hung = vec![0.9, 0.89];
+        assert!(close(
+            &r532_discipline(&hung, &[0.7, 0.7], &[0.5, 0.5]),
+            &hung
+        ));
+        // diff 0.03 passes; 0.0199 keeps coarse
+        assert!(close(
+            &r532_discipline(&hung, &[0.73, 0.70], &[0.5, 0.5]),
+            &[0.73, 0.70]
+        ));
+        assert!(close(
+            &r532_discipline(&hung, &[0.7199, 0.70], &[0.5, 0.5]),
+            &hung
+        ));
+    }
+
+    #[test]
+    fn cap15_below_cap_keeps_hung() {
+        let hung: Vec<f64> = (0..20).map(|i| 1.0 - 0.05 * (i as f64)).collect();
+        let mut tbm: Vec<f64> = (0..20).map(|i| 0.95 - 0.05 * (i as f64)).collect();
+        tbm[19] = 0.99; // highest tbm, but below cap
+        let out = r532_discipline(&hung, &tbm, &vec![0.5; 20]);
+        assert!((out[19] - hung[19]).abs() < 1e-12);
+        assert!((out[0] - tbm[0]).abs() < 1e-12);
+    }
+
+    #[test]
+    fn single_and_empty() {
+        assert!(close(&r532_discipline(&[0.9], &[0.65], &[0.5]), &[0.65]));
+        assert!(r532_discipline(&[], &[], &[]).is_empty());
+    }
+}
+
 #[cfg(test)]
 mod tbm_mini_tests {
     use super::*;
@@ -3677,7 +3780,7 @@ fn sengine(params: EngineParams) {
                     vibn.push(ibn);
                 }
                 let mut cols: HashMap<String, Vec<f64>> = HashMap::with_capacity(VARIANTS.len() * 2);
-                cols.insert("lib".to_string(), vlib);
+                cols.insert("lib".to_string(), vlib.clone());
                 cols.insert("analog".to_string(), vanalog);
                 cols.insert("frag".to_string(), vfrag);
                 cols.insert("bin".to_string(), vbin);
@@ -3700,7 +3803,7 @@ fn sengine(params: EngineParams) {
                 let mut vtree = Vec::with_capacity(cands.len());
                 let mut vhung = Vec::with_capacity(cands.len());
                 let mut vhungce = Vec::with_capacity(cands.len());
-                let mut vtbm = Vec::with_capacity(cands.len());
+                let mut vtbm_raw = Vec::with_capacity(cands.len());
                 let mut vnp = Vec::with_capacity(cands.len());
                 let mut vmotif = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
@@ -3721,7 +3824,7 @@ fn sengine(params: EngineParams) {
                     vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
-                    vtbm.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
+                    vtbm_raw.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
                     vnp.push(np_score_smi(smi, np_w.as_ref()));
                     vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vfp.push(fs);
@@ -3736,7 +3839,8 @@ fn sengine(params: EngineParams) {
                 cols.insert("tree".to_string(), vtree);
                 cols.insert("hung".to_string(), vhung);
                 cols.insert("hungce".to_string(), vhungce);
-                cols.insert("tbm".to_string(), vtbm);
+                                let vtbm = r532_discipline(&vhung, &vtbm_raw, &vlib);
+cols.insert("tbm".to_string(), vtbm);
                 cols.insert("np".to_string(), vnp);
                 cols.insert("motif".to_string(), vmotif);
                 cols.insert("fp".to_string(), vfp);
@@ -3864,14 +3968,16 @@ fn sengine(params: EngineParams) {
                     let qce: Option<f64> = qs.get(si).and_then(|q| q.ce);
                     let vh: Vec<f64> = cols.get("hung").cloned().unwrap_or_default();
                     let mut vhungce = Vec::with_capacity(cands.len());
-                    let mut vtbm = Vec::with_capacity(cands.len());
+                    let mut vtbm_raw = Vec::with_capacity(cands.len());
                     for (ci, c) in cands.iter().enumerate() {
                         let h: f64 = vh.get(ci).copied().unwrap_or(0.0);
                         vhungce.push(h * ce_agree(qce, cand_ce(&c.specs)));
-                        vtbm.push(tbm_channel(h, c.fp));
+                        vtbm_raw.push(tbm_channel(h, c.fp));
                     }
                     cols.insert("hungce".to_string(), vhungce);
-                    cols.insert("tbm".to_string(), vtbm);
+                                        let vlib_spec: Vec<f64> = cols.get("lib").cloned().unwrap_or_default();
+                    let vtbm = r532_discipline(&vh, &vtbm_raw, &vlib_spec);
+cols.insert("tbm".to_string(), vtbm);
                 }
             }
             }
@@ -4197,7 +4303,7 @@ fn sengine(params: EngineParams) {
             vibn.push(ibn);
         }
         let mut cols: HashMap<String, Vec<f64>> = HashMap::with_capacity(VARIANTS.len() * 2);
-        cols.insert("lib".to_string(), vlib);
+        cols.insert("lib".to_string(), vlib.clone());
         cols.insert("analog".to_string(), vanalog);
         cols.insert("frag".to_string(), vfrag);
         cols.insert("bin".to_string(), vbin);
@@ -4225,7 +4331,7 @@ fn sengine(params: EngineParams) {
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vhung = Vec::with_capacity(cands.len());
         let mut vhungce = Vec::with_capacity(cands.len());
-        let mut vtbm = Vec::with_capacity(cands.len());
+        let mut vtbm_raw = Vec::with_capacity(cands.len());
         let mut vnp = Vec::with_capacity(cands.len());
         let mut vmotif = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
@@ -4245,7 +4351,7 @@ fn sengine(params: EngineParams) {
             vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
-            vtbm.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
+            vtbm_raw.push(tbm_channel(vhung.last().copied().unwrap_or(0.0), c.fp));
             vnp.push(np_score_smi(smi, np_w.as_ref()));
             vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vfp.push(fs);
@@ -4261,7 +4367,8 @@ fn sengine(params: EngineParams) {
         cols.insert("jhung".to_string(), vhung.clone());
         cols.insert("hung".to_string(), vhung);
         cols.insert("hungce".to_string(), vhungce);
-        cols.insert("tbm".to_string(), vtbm);
+                let vtbm = r532_discipline(&vhung, &vtbm_raw, &vlib);
+cols.insert("tbm".to_string(), vtbm);
         cols.insert("np".to_string(), vnp);
         cols.insert("motif".to_string(), vmotif);
         cols.insert("fp".to_string(), vfp);
