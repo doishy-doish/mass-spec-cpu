@@ -1,0 +1,2 @@
+GREEN
+results/class2-12-nps12.json engine=rust n=25 mrr=0.0469 lib=0.0189 analog=0.2464 stein=0.0189 mass=0.0796 cleav=0.5176 fp=0.0908 entw=0.0613 lgbmb=0.5692 zw=0.0469 swap=0.000 pure=0.0237 libce=0.0211 ent=0.0189 gate=0.0613 tani_top1=0.2685 tani_best=0.6783 tani_med=0.6667 tani_hit08=0.4800 tani_shuf=0.2466 qhit_lib=0110000000001000000100010 qhit_z=0110000010001011101101010
