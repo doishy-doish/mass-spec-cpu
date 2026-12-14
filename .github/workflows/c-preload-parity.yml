@@ -26,6 +26,7 @@ jobs:
       - name: run parity
         run: |
           set +e
+          pip install -q -r requirements.txt -r requirements-train.txt
           pip install -q zstandard
           python3 c-preload/parity.py --slim-dir data/slim --cbin ./c-preload/cpreload --n ${{ inputs.n }} > c-preload/parity.log 2>&1
           EC=$?
