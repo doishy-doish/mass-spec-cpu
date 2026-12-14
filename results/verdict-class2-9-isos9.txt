@@ -1,0 +1,2 @@
+GREEN
+results/class2-9-isos9.json engine=rust n=25 mrr=0.0474 lib=0.0200 analog=0.1720 stein=0.0200 mass=0.1401 cleav=0.4739 fp=0.1455 entw=0.0528 lgbmb=0.4805 zw=0.0474 swap=0.160 pure=0.0395 libce=0.0201 ent=0.0200 gate=0.0528 tani_top1=0.2528 tani_best=0.5772 tani_med=0.5072 tani_hit08=0.2800 tani_shuf=0.2433 qhit_lib=0000000001010000100000001 qhit_z=0000010001010001101000001
