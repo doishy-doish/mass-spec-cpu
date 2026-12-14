@@ -1,0 +1,123 @@
+STARTED mask=class2 shard=0
+ENGINE-UP ok=True size=11960536 path=rust-bitvec/target/release/binvec
+PHASE preflight rss_mb=38 memavail_mb=14324
+PHASE load rss_mb=6406 memavail_mb=8211
+PHASE split rss_mb=6568 memavail_mb=8111
+PHASE skeys rss_mb=6593 memavail_mb=8112
+PHASE select rss_mb=7321 memavail_mb=7678
+LEAKAUDIT truths=100 skeyset=100 cand=100 pool=0 libspec=0 libmeta=100 subspec=0 submeta=100
+LEAKROW AGEQQXQMBZXBSO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW AKFRNGHZYRWCQX skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW AKTXKVISRTXTSN skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW AQIWKEKXUWYBLK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW BAZWMTWHVBQNHP skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW BFFGNJUCTPEFKC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW BGCXNILGHHOWQP skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW BGWZJKSHBWYRCY skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW BPYQIGFBNGTMOF skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW CCQBDDDUVGOQOK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW CDOBDLLOMAMRBJ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW CMSCPQHEIFZXGF skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW CQZCDUGNYLCVRO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW CWBYBUKDNGLPLL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW DOILIESOAPXKFK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW DZPMGMLVZDUOTB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FKLCDHKYLTYMTL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FMRUNMQDVROHQU skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FNQVHFICYKVVMU skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FVBNDLPOODVLGE skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW FZKOWPKGYDBETL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW GFWLKHYFPMOHPC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW GKXWTULIDLHZIC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW GLESMTJPRQYPHM skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW GYNGSZLVQWNHRK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HBZMRROEWTURCN skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HKEKCXJWAKLJER skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HNFUXGKVOMUNPI skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW HYBRVAMGEHQNGW skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW IOWHPTQSKVZZJB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ISPPUELSQILONS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW IVZZWMUOTUQCJI skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW IXBYURQAQWYWQA skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW IXYVUAOOPGZAMD skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW IYQHRUQJPOQSEN skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW JHVNKYWFHFNTGU skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW JOLYOBXFHKQODZ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW JRANFMRNFMEOTP skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW JWIJIWGVEMZIIK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW JYADSXWFVMIKCI skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KJHZZCSSUJFPLS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KKYAVBVERRDKBR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KRHXQGYROKXPNH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KVWYGLSGRGKZEP skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KZFHSYFDIROXHO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW KZLISDLYRNHOLR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW LDSJVLRUFJYMIR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW LENBNBBADPSJGR skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW LENDRBNYTHOUJE skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW LQAHUQYQCGLIJY skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW MCJMXOBPRRJKHH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW MIDLXYPOMSBMAG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW MNRNTXNCGUQGRS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW MXJUZZFRSYLFPI skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW NJYMRMSKZYJUNC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW NNNRUDGUMWLMJG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW NRRNEQFZLZNQOO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW OHOBMUTYYZZXJJ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW OILDEMFYXDAEAG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW OKZCFTUWFASGDT skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ORBIOYYTFMHFMH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW PFDUKJUWFLIFCB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW PHEJSHAPXBKYQW skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW PIVRQAVVGPJKTO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW PRNPUMYRRIWEDU skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW PTIHIYZFKNZWAC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QAGISJOOTILOKJ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QDRXZMGQZJLVNJ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QMKZOQVGUBSUNK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QUBKFYUPAJFRDK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QXSSKZHBGLAAMM skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW QYEHMEVZQLYGHC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RDEYPCYCLFWNEE skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RIAARGAMWLJTIX skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW RKTQJQZVSLUEQG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ROYHDXMNGVKLEG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW SBFJOWWUBGRAIB skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW SDQXJCNGZXWYAY skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW SHQGIYUBFHJOPP skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW SMRIDKOZDLEMJO skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW SOGNOTUMFGVEOS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW UKMMOZYJVBLQCY skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ULHUQYJPNZYYQF skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW VAHKEUBMGSDQGH skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW VAPGRKQFGARGLQ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW VMIFZROLQXWZSK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW VZELTJORSYFTQV skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WGMYLXLIYDQSDN skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WIKFOKNNRHGENP skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WMUZYTOIAQJHKW skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW WYLAKMSDSTZTDZ skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW XUIGQHRAQJLSMC skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW XVJMXQHLPMWZTI skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW XXGKKRALVMQGRD skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW YPMZBQQNANIQEG skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW YQAUITPIEBVBFK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ZOYWUVFRFKBEDF skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ZRBQKZFTICVNSL skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ZRUVXGPWFFYRSK skeyset=1 cand=1 pool=0 lib=meta sub=meta
+LEAKROW ZSKBGVAUYNVSJS skeyset=1 cand=1 pool=0 lib=meta sub=meta
+PHASE preload rss_mb=7323 memavail_mb=4418
+PRECOMPUTE-DONE queries=100
+QUERY done=10 of=100
+QUERY done=20 of=100
+QUERY done=30 of=100
+QUERY done=40 of=100
+QUERY done=50 of=100
+QUERY done=60 of=100
+QUERY done=70 of=100
+QUERY done=80 of=100
+QUERY done=90 of=100
+QUERY done=100 of=100
+PHASE subscore rss_mb=1105 memavail_mb=10710
+PHASE write rss_mb=1105 memavail_mb=10710
+DONE n=100
