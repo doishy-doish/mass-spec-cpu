@@ -96,6 +96,8 @@ WEAK_WEIGHTS = {"lgbmb": 4.0, "hung": 1.0, "cleav": 1.0}
 FIT_MEMBERS = ["hung", "cleav", "motif", "tree", "mass", "gate", "analog", "lgbmb"]
 FIT_WEIGHTS = {"hung": 2.2236, "cleav": 1.896, "motif": 0.0101, "tree": 1.9393,
                "mass": 0.0102, "gate": 0.0726, "analog": 0.4749, "lgbmb": 1.3732}
+FITNP_MEMBERS = FIT_MEMBERS + ["np"]
+FITNP_WEIGHTS = dict(FIT_WEIGHTS, **{"np": 0.5})  # N2-fusion: FIT blend + np voice (prior 0.5 ~ analog scale; falsifier decides, fit properly later)
 
 
 def p_fuse_ranked(ranked_by_variant, members=None, weights=None, k=25, base=60.0):
@@ -958,6 +960,9 @@ def assemble_row(out, truth, qi, row_order):
     if _SE.get("fit_on"):
         row["fit"] = M.reciprocal_rank(
             truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in FIT_MEMBERS}, FIT_MEMBERS, FIT_WEIGHTS))
+    if _SE.get("fitnp_on"):
+        row["fitnp"] = M.reciprocal_rank(
+            truth, p_fuse_ranked({m: ranked_all.get(m, []) for m in FITNP_MEMBERS}, FITNP_MEMBERS, FITNP_WEIGHTS))
     if _SE.get("adct_on"):
         _fitr = p_fuse_ranked({m: ranked_all.get(m, []) for m in FIT_MEMBERS}, FIT_MEMBERS, FIT_WEIGHTS)
         try:
@@ -1452,7 +1457,8 @@ def main() -> None:
     _SE["fuse"] = ("fusev" in str(getattr(a, "out_suffix", "") or ""))  # P-fusion measurement (suffix-riding, default off; no new workflow inputs)
     _SE["anchor_on"] = ("fusea" in str(getattr(a, "out_suffix", "") or ""))  # anchor-on-best measurement (suffix-riding, default off; no new workflow inputs)
     _SE["weak_on"] = ("fusew" in str(getattr(a, "out_suffix", "") or ""))
-    _SE["fit_on"] = ("fusef" in str(getattr(a, "out_suffix", "") or ""))  # fit-weights measurement (suffix-riding, default off; no new workflow inputs)
+    _SE["fit_on"] = ("fusef" in str(getattr(a, "out_suffix", "") or ""))
+    _SE["fitnp_on"] = ("fusenp" in str(getattr(a, "out_suffix", "") or ""))  # N2-fusion over FIT+np (suffix-riding, default off; no new workflow inputs)  # fit-weights measurement (suffix-riding, default off; no new workflow inputs)
     _SE["adct_on"] = ("adct" in str(getattr(a, "out_suffix", "") or ""))  # P6 adduct-consistency boost over FIT blend (suffix-riding, default off; no new workflow inputs)
     _SE["bpint_on"] = ("bpint" in str(getattr(a, "out_suffix", "") or ""))  # B1 quality weighting (suffix-riding, default off; no new workflow inputs)
     _SE["rankdump_on"] = ("rankdump" in str(getattr(a, "out_suffix", "") or ""))  # ranklist dump for fit (suffix-riding, default off, no new workflow inputs)
@@ -2537,7 +2543,7 @@ def main() -> None:
 
     _audit_phase("subscore")
     preds: dict = {}
-    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else []) + (["fit"] if _SE.get("fit_on") else []) + (["adct"] if _SE.get("adct_on") else []) + (["b1"] if _SE.get("bpint_on") else [])
+    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else []) + (["fit"] if _SE.get("fit_on") else []) + (["fitnp"] if _SE.get("fitnp_on") else []) + (["adct"] if _SE.get("adct_on") else []) + (["b1"] if _SE.get("bpint_on") else [])
     rrs: dict = {v: [] for v in _VLIST}
     pools: list = []
     qidx: list = []
@@ -2768,6 +2774,8 @@ def main() -> None:
         out["mrr_weak"] = _avg(rrs.get("weak", []))
     if _SE.get("fit_on"):
         out["mrr_fit"] = _avg(rrs.get("fit", []))
+    if _SE.get("fitnp_on"):
+        out["mrr_fitnp"] = _avg(rrs.get("fitnp", []))
     if _SE.get("adct_on"):
         out["mrr_adct"] = _avg(rrs.get("adct", []))
     if _SE.get("bpint_on"):

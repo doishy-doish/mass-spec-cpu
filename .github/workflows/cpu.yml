@@ -547,7 +547,7 @@ jobs:
           n = out.get("n", 0)
           need(isinstance(n, int) and n >= min(10, nreq), f"n too small ({n} < min(10,{nreq})) — queries never ran")
           rrs = out.get("rrs", {})
-          need(set(rrs.keys()) == {"z","lib","analog","frag","rrf","cascade","bin","rrfb","binw","router","stein","mass","zw","rrfw","pure","libce","ent","gate","cleav","fp","entw","lgbma","lgbmb","lgbmc","lgbmr","nrrf","cons","ibn","ibncos","ibnent","tree","selmax","selrank","hung","motif","jhung","np"} | ({"fused"} if "fusev" in suffix else set()) | ({"anchor"} if "fusea" in suffix else set()) | ({"weak"} if "fusew" in suffix else set()) | ({"fit"} if "fusef" in suffix else set()) | ({"adct"} if "adct" in suffix else set()),
+          need(set(rrs.keys()) == {"z","lib","analog","frag","rrf","cascade","bin","rrfb","binw","router","stein","mass","zw","rrfw","pure","libce","ent","gate","cleav","fp","entw","lgbma","lgbmb","lgbmc","lgbmr","nrrf","cons","ibn","ibncos","ibnent","tree","selmax","selrank","hung","motif","jhung","np"} | ({"fused"} if "fusev" in suffix else set()) | ({"anchor"} if "fusea" in suffix else set()) | ({"weak"} if "fusew" in suffix else set()) | ({"fit"} if "fusef" in suffix else set()) | ({"fitnp"} if "fusenp" in suffix else set()) | ({"adct"} if "adct" in suffix else set()),
                f"variants incomplete ({sorted(rrs.keys())}) — a channel never returned")
           for v, arr in rrs.items():
               need(len(arr) == n, f"rrs[{v}] len {len(arr)} != n {n}")
@@ -568,6 +568,9 @@ jobs:
           if "fusef" in suffix:
               _fv = out.get("mrr_fit")
               need(isinstance(_fv,(int,float)) and _fv==_fv and 0.0 <= _fv <= 1.0, f"mrr_fit insane ({_fv!r})")
+          if "fusenp" in suffix:
+              _fn = out.get("mrr_fitnp")
+              need(isinstance(_fn,(int,float)) and _fn==_fn and 0.0 <= _fn <= 1.0, f"mrr_fitnp insane ({_fn!r})")
           if "adct" in suffix:
               _av2 = out.get("mrr_adct")
               need(isinstance(_av2,(int,float)) and _av2==_av2 and 0.0 <= _av2 <= 1.0, f"mrr_adct insane ({_av2!r})")
