@@ -1066,12 +1066,10 @@ def score_one(sel, engine):
                 "ce": (_SE.get("qce") or {}).get(qi),
                 "adduct": (_SE.get("qadduct") or {}).get(qi),
                 "inst": (_SE.get("qinst") or {}).get(qi)}
-    # B1: raw base-peak counts ride the qrec (python-side quality weight;
-    # engine ignores the extra key, same as other qrec-local fields).
-    try:
+        # B1: raw base-peak counts ride the qrec (python-side quality weight;
+        # engine ignores the extra key). Plain 8sp statement: dict.get never
+        # throws, so no try/except (which once stranded qmsg — M1274 class).
         qrec["bpint"] = (_SE.get("qbpint") or {}).get(qi)
-    except Exception:
-        qrec["bpint"] = None
         qmsg = build_engine_query(qrec, cand_keys, pool_keys, qi,
                                   _SE["qnm"].get(qi), _otruth)
     try:
