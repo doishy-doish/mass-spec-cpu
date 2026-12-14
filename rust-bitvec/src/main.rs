@@ -3834,12 +3834,12 @@ fn sengine(params: EngineParams) {
                     vlgbmb.push(lb);
                     vlgbmc.push(lc);
                 }
-                cols.insert("cleav".to_string(), vcleav);
+                                let vtbm = r532_discipline(&vhung, &vtbm_raw, &vlib);
+cols.insert("cleav".to_string(), vcleav);
                 cols.insert("iso".to_string(), visco);
                 cols.insert("tree".to_string(), vtree);
                 cols.insert("hung".to_string(), vhung);
                 cols.insert("hungce".to_string(), vhungce);
-                                let vtbm = r532_discipline(&vhung, &vtbm_raw, &vlib);
 cols.insert("tbm".to_string(), vtbm);
                 cols.insert("np".to_string(), vnp);
                 cols.insert("motif".to_string(), vmotif);
@@ -4361,13 +4361,13 @@ cols.insert("tbm".to_string(), vtbm);
             vlgbmb.push(lb);
             vlgbmc.push(lc);
         }
-        cols.insert("cleav".to_string(), vcleav);
+                let vtbm = r532_discipline(&vhung, &vtbm_raw, &vlib);
+cols.insert("cleav".to_string(), vcleav);
         cols.insert("iso".to_string(), visco);
         cols.insert("tree".to_string(), vtree);
         cols.insert("jhung".to_string(), vhung.clone());
         cols.insert("hung".to_string(), vhung);
         cols.insert("hungce".to_string(), vhungce);
-                let vtbm = r532_discipline(&vhung, &vtbm_raw, &vlib);
 cols.insert("tbm".to_string(), vtbm);
         cols.insert("np".to_string(), vnp);
         cols.insert("motif".to_string(), vmotif);
