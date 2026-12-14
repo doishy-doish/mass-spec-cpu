@@ -227,6 +227,10 @@ def load_table(path: str, train: bool = True) -> dict:
     T["adduct"] = adduct
     T["mzs"] = mzs
     T["ints"] = ints
+    try:
+        T["bpint"] = _load_opt_column(path, "base_peak_intensity", n, kind="float")
+    except Exception:
+        T["bpint"] = [None] * n
     _ = nb
     assert len(T["prec"]) == n
     try:
@@ -294,6 +298,47 @@ def _load_ce_column(path, n):
             except Exception:
                 col = [None] * batch.num_rows
             out.extend(_ce_single(v) for v in col)
+        if len(out) != n:
+            return [None] * n
+        return out
+    except Exception:
+        return [None] * n
+
+
+def _load_opt_column(path, col, n, kind="float"):
+    """Optional single-value column (B1 base_peak_intensity, B2 ionization_mode).
+
+    Never raises: missing/unreadable column or length mismatch degrades to
+    all-None. Batched read (65k windows, same pattern as _load_ce_column).
+    kind="float" -> float-or-None per value; kind="str" -> stripped str-or-None.
+    """
+    try:
+        try:
+            import pyarrow.parquet as pq
+        except ImportError:
+            raise SystemExit("parquet input needs requirements-train.txt (CI/diagnostic only) -- production runs use the slim store (data/slim)")
+        pf = pq.ParquetFile(path, memory_map=True)
+        if col not in pf.schema.names:
+            return [None] * n
+        out = []
+        for batch in pf.iter_batches(batch_size=65_536, columns=[col]):
+            try:
+                vals = batch.column(0).to_pylist()
+            except Exception:
+                vals = [None] * batch.num_rows
+            for v in vals:
+                if kind == "str":
+                    try:
+                        s = str(v).strip()
+                        out.append(s if s and s != "None" else None)
+                    except Exception:
+                        out.append(None)
+                else:
+                    try:
+                        f = float(v)
+                        out.append(f if f == f else None)
+                    except (TypeError, ValueError):
+                        out.append(None)
         if len(out) != n:
             return [None] * n
         return out
@@ -1021,6 +1066,12 @@ def score_one(sel, engine):
                 "ce": (_SE.get("qce") or {}).get(qi),
                 "adduct": (_SE.get("qadduct") or {}).get(qi),
                 "inst": (_SE.get("qinst") or {}).get(qi)}
+    # B1: raw base-peak counts ride the qrec (python-side quality weight;
+    # engine ignores the extra key, same as other qrec-local fields).
+    try:
+        qrec["bpint"] = (_SE.get("qbpint") or {}).get(qi)
+    except Exception:
+        qrec["bpint"] = None
         qmsg = build_engine_query(qrec, cand_keys, pool_keys, qi,
                                   _SE["qnm"].get(qi), _otruth)
     try:
@@ -1377,6 +1428,7 @@ def main() -> None:
     _SE["anchor_on"] = ("fusea" in str(getattr(a, "out_suffix", "") or ""))  # anchor-on-best measurement (suffix-riding, default off; no new workflow inputs)
     _SE["weak_on"] = ("fusew" in str(getattr(a, "out_suffix", "") or ""))
     _SE["fit_on"] = ("fusef" in str(getattr(a, "out_suffix", "") or ""))  # fit-weights measurement (suffix-riding, default off; no new workflow inputs)
+    _SE["bpint_on"] = ("bpint" in str(getattr(a, "out_suffix", "") or ""))  # B1 quality weighting (suffix-riding, default off; no new workflow inputs)
     _SE["rankdump_on"] = ("rankdump" in str(getattr(a, "out_suffix", "") or ""))  # ranklist dump for fit (suffix-riding, default off, no new workflow inputs)
     if _SE.get("rankdump_on"):
         _SE["rankdump_lists"] = {}
@@ -1703,6 +1755,13 @@ def main() -> None:
                    fppm_masses=_fppm_masses, fppm_idx=_fppm_idx,
                    shard=a.shard, variants=VARIANTS)
     # INPUT-ABLATION LADDER (M2559av, eval-only): suffix riders mask query
+    # B1 query quality column (raw base-peak counts; graceful all-None when
+    # the slim path or an older store has no bpint column).
+    try:
+        _bpt = T.get("bpint") or []
+        _SE["qbpint"] = {qi: (float(_bpt[int(qi)]) if _bpt[int(qi)] is not None else None) for qi in qset}
+    except Exception:
+        _SE["qbpint"] = {qi: None for qi in qset}
     # inputs at the _SE level (pools/qnm/neutrals already fixed from true
     # values above, so each rung measures RANKING signal only, one variable
     # per run). Riders: ablNoCE / ablNoadduct / ablMzonly / ablMs2only /
@@ -2312,6 +2371,44 @@ def main() -> None:
             print("mol-rrf consensus groups=" + str(len(_by_mol)), flush=True)
         except Exception as _e:
             print("mol-rrf skipped (" + str(_e)[:120] + ")", flush=True)
+    # B1 (base-peak quality weighting, 2026-12-14): quality-weighted RRF over
+    # the same per-molecule z-lists, weight = 1+log1p(raw base-peak counts).
+    # Suffix-riding ("bpint"), default off: off path untouched (no new row key).
+    if _SE.get("bpint_on") and results:
+        try:
+            import math as _b1m
+            from collections import defaultdict as _b1dd
+            _b1w = {}
+            for (_bqi, _brow, _bplen, _branked, _bline, _bswap) in results:
+                try:
+                    _bv = float((_SE.get("qbpint") or {}).get(int(_bqi)))
+                    _b1w[int(_bqi)] = (1.0 + _b1m.log1p(_bv / 1000.0)
+                                       if _bv == _bv and _bv > 0 else 1.0)
+                except Exception:
+                    _b1w[int(_bqi)] = 1.0
+            _b1by_mol: dict = _b1dd(list)
+            for (_bqi, _brow, _bplen, _branked, _bline, _bswap) in results:
+                _b1by_mol[str(_SE["qkey"][int(_bqi)])].append((int(_bqi), list(_branked or [])))
+            _b1fused: dict = {}
+            for _bmk, _bql in _b1by_mol.items():
+                _bsc: dict = {}
+                for (_bqi2, _blst) in _bql:
+                    _bseen = set()
+                    _bw = _b1w.get(int(_bqi2), 1.0)
+                    for _bi, _bk in enumerate(_blst):
+                        if _bi >= 25 or not _bk or _bk in _bseen:
+                            continue
+                        _bseen.add(_bk)
+                        _bsc[_bk] = _bsc.get(_bk, 0.0) + _bw / (60.0 + (_bi + 1))
+                _bfl = sorted(_bsc, key=lambda _k: -_bsc[_k])[:25]
+                for (_bqi2, _blst) in _bql:
+                    _b1fused[int(_bqi2)] = _bfl
+            for (_bqi, _brow, _bplen, _branked, _bline, _bswap) in results:
+                _brow["b1"] = M.reciprocal_rank(str(_SE["qkey"][int(_bqi)]),
+                                                _b1fused.get(int(_bqi), list(_branked or [])))
+            print("b1 quality-weighted groups=" + str(len(_b1by_mol)), flush=True)
+        except Exception as _b1e:
+            print("b1 skipped (" + str(_b1e)[:120] + ")", flush=True)
 
     # SUB-ARM (submission-identical hardest test): per-molecule RRF fusion of
     # per-spectrum z-lists grouped by truth key (molecule proxy), top-25 keys
@@ -2413,7 +2510,7 @@ def main() -> None:
 
     _audit_phase("subscore")
     preds: dict = {}
-    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else []) + (["fit"] if _SE.get("fit_on") else [])
+    _VLIST = VARIANTS + ["cons"] + (["fused"] if _SE.get("fuse") else []) + (["anchor"] if _SE.get("anchor_on") else []) + (["weak"] if _SE.get("weak_on") else []) + (["fit"] if _SE.get("fit_on") else []) + (["b1"] if _SE.get("bpint_on") else [])
     rrs: dict = {v: [] for v in _VLIST}
     pools: list = []
     qidx: list = []
@@ -2642,6 +2739,8 @@ def main() -> None:
         out["mrr_weak"] = _avg(rrs.get("weak", []))
     if _SE.get("fit_on"):
         out["mrr_fit"] = _avg(rrs.get("fit", []))
+    if _SE.get("bpint_on"):
+        out["mrr_b1"] = _avg(rrs.get("b1", []))
     _audit_phase("write")
     with open(out_path, "w") as f:
         json.dump(out, f)
