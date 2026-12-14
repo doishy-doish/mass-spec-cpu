@@ -1,0 +1,2 @@
+GREEN
+results/class2-10-isos10.json engine=rust n=25 mrr=0.0437 lib=0.0233 analog=0.2210 stein=0.0233 mass=0.1816 cleav=0.5290 fp=0.1057 entw=0.1440 lgbmb=0.5526 zw=0.0437 swap=0.240 pure=0.0247 libce=0.0234 ent=0.0233 gate=0.1440 tani_top1=0.2560 tani_best=0.6045 tani_med=0.6034 tani_hit08=0.3600 tani_shuf=0.2487 qhit_lib=1100010000001001000000000 qhit_z=1100010100011011000000000
