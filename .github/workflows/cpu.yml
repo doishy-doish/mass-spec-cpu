@@ -14,7 +14,7 @@ on:
         description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), build-np (Phase N2 NP tables), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, train-iokr, build-np, gates, boardkeymap, pool-build, massbank-build]
+        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, train-iokr, build-np, gates, boardkeymap, pool-build, massbank-build, train-evohead]
       shard:
         description: "shard index"
         default: "0"
@@ -118,6 +118,7 @@ jobs:
         if: ${{ inputs.task == 'train-iokr' || inputs.task == 'build-np' || inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
       - run: mkdir -p data results
       - name: build rust engine
+        if: ${{ inputs.task != 'train-evohead' }}
         run: |
           set +e
           mkdir -p /tmp/bcapture
@@ -326,6 +327,32 @@ jobs:
           git diff --cached --quiet || git commit -m "cpu train-lgbm weights $(date -u +%F)"
           git pull --rebase --autostash origin main
           git push
+      - name: train evohead (C ListNet head, CPU, no pip deps)
+        if: ${{ inputs.task == 'train-evohead' }}
+        timeout-minutes: 20
+        env:
+          SCRAMBLE_KEY: ${{ secrets.SCRAMBLE_KEY }}
+        run: |
+          cc -O2 -std=c11 -o /tmp/evohead scripts/c_evohead.c
+          mkdir -p scratch/pairs
+          for f in results/*dump*.json; do [ -e "$f" ] || continue; node scripts/scramble.mjs decrypt "$f" --out "scratch/pairs/$(basename $f)"; done
+          python scripts/dump_to_tsv.py --glob 'scratch/pairs/*.json' --out /tmp/pairs.tsv
+          /tmp/evohead /tmp/pairs.tsv data/evohead_weights.txt 200 0.1 > results/train-evohead.json
+          cat results/train-evohead.json
+      - name: "upload evohead weights artifact (M471)"
+        if: ${{ inputs.task == 'train-evohead' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evohead-weights-${{ github.run_id }}
+          path: data/evohead_weights.txt
+          if-no-files-found: warn
+      - name: "upload evohead metrics (always)"
+        if: ${{ inputs.task == 'train-evohead' && always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evohead-metrics-${{ github.run_id }}
+          path: results/train-evohead.json
+          if-no-files-found: warn
       - name: train iokr-lite ridge (Phase N3, CPU numpy)
         if: ${{ inputs.task == 'train-iokr' }}
         timeout-minutes: 60
