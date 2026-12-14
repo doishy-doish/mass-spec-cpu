@@ -143,6 +143,7 @@ int main(int argc, char **argv) {
     double *sc = malloc(n * sizeof(double));
     for (size_t k = 0; k < n; k++) sc[k] = dot(w, &X[k * MAXD], D);
     double sum_l = 0, best = -1;
+    int best_d = -1;
     long nq = 0;
     double *ch = malloc(n * sizeof(double));
     for (int d = 0; d < D; d++) {
@@ -161,7 +162,7 @@ int main(int argc, char **argv) {
         }
         /* NOTE: dropped_neg accumulates per-channel loop; divide later */
         double m = q ? s / q : 0;
-        if (m > best) best = m;
+        if (m > best) { best = m; best_d = d; }
     }
     dropped_neg /= D;
     {
@@ -187,9 +188,9 @@ int main(int argc, char **argv) {
         fclose(wf);
     }
     printf("{\"rows\":%zu,\"D\":%d,\"queries\":%ld,\"dropped_allneg\":%ld,"
-           "\"mrr_head\":%.6f,\"mrr_base\":%.6f,\"lift\":%.6f,\"accept\":%s,"
+           "\"mrr_head\":%.6f,\"mrr_base\":%.6f,\"best_d\":%d,\"lift\":%.6f,\"accept\":%s,"
            "\"iters\":%d,\"lr\":%g}\n",
-           n, D, nq, dropped_neg, sum_l, best, lift,
+           n, D, nq, dropped_neg, sum_l, best, best_d, lift,
            accept ? "true" : "false", iters, lr);
 
     free(qis); free(ys); free(X); free(w); free(grad); free(scores); free(sc); free(ch);
