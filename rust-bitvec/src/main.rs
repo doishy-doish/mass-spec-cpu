@@ -3712,6 +3712,7 @@ fn sengine(params: EngineParams) {
             // N2 NP-likeness: per-candidate, unconditional (not union-dependent).
             // Identical values in every per_spec entry; None table -> 0.0.
             {
+                let np_w: Option<Vec<f32>> = params.np_weights.as_ref().and_then(|p| np::load_np_weights(p).ok());
                 let mut vnp = Vec::with_capacity(cands.len());
                 for c in &cands {
                     let smi = table.get(&c.key).map(|e| e.smiles.as_str()).unwrap_or("");
