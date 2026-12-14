@@ -478,6 +478,107 @@ fn joint_union_peaks(spectra: &[(&[f64], &[f64])]) -> (Vec<f64>, Vec<f64>) {
     (mz, w)
 }
 
+#[allow(dead_code)]
+/// N1 WL-2 substructure hash (2026-12-14, measure-only first): pure-stdlib
+/// multi-radius Weisfeiler-Lehman fingerprint into 4096 bits, mirroring
+/// scratch/send/wl2.py exactly (bare-element parse, all-single chain bonds,
+/// radii 0/1/2, FNV-1a 32, bit = hash % 4096). No call sites yet (dead code).
+/// Scoring use (Phi map for IOKR N3, wl2 channel N1b) owed separately.
+/// Parity: JS mirror scratch/logs/n1-wl2-jsmirror.json (CCO 7-bit spot) +
+/// cargo test wl2_determinism_and_spot below.
+fn wl2_fnv1a32(s: &str) -> u32 {
+    let mut h: u32 = 0x811c9dc5;
+    for b in s.as_bytes().iter() {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x01000193);
+    }
+    h
+}
+
+#[allow(dead_code)]
+fn wl2_bits_4096(smi: &str) -> [u64; 64] {
+    let mut atoms: Vec<String> = Vec::new();
+    let mut bonds: Vec<(usize, usize)> = Vec::new();
+    let mut prev: Option<usize> = None;
+    let mut it = smi.chars().peekable();
+    while let Some(c) = it.next() {
+        if "()[]0123456789.+-=#:@/\\".contains(c) {
+            continue;
+        }
+        let lab: Option<String> = if c == 'c' {
+            Some("C".to_string())
+        } else if c == 'n' {
+            Some("N".to_string())
+        } else if c == 'o' {
+            Some("O".to_string())
+        } else if c.is_ascii_uppercase() {
+            let mut el = String::new();
+            el.push(c);
+            if let Some(&nx) = it.peek() {
+                if nx.is_ascii_lowercase() {
+                    el.push(nx);
+                    it.next();
+                }
+            }
+            Some(el)
+        } else {
+            None
+        };
+        if let Some(l) = lab {
+            let a = atoms.len();
+            atoms.push(l);
+            if let Some(p) = prev {
+                bonds.push((p, a));
+            }
+            prev = Some(a);
+        }
+    }
+    let n = atoms.len();
+    let mut out = [0u64; 64];
+    if n == 0 {
+        return out;
+    }
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (a, b) in bonds.iter() {
+        adj[*a].push(*b);
+        adj[*b].push(*a);
+    }
+    for r in [0usize, 1, 2].iter() {
+        for k in 0..n {
+            let s = if *r == 0 {
+                format!("R0:{}", atoms[k])
+            } else {
+                let mut seen = vec![false; n];
+                seen[k] = true;
+                let mut frontier = vec![k];
+                for _ in 0..*r {
+                    let mut nxt = Vec::new();
+                    for u in frontier.iter() {
+                        for v in adj[*u].iter() {
+                            if !seen[*v] {
+                                seen[*v] = true;
+                                nxt.push(*v);
+                            }
+                        }
+                    }
+                    frontier = nxt;
+                }
+                let mut env: Vec<&str> = Vec::new();
+                for (idx, on) in seen.iter().enumerate() {
+                    if *on {
+                        env.push(atoms[idx].as_str());
+                    }
+                }
+                env.sort();
+                format!("R{}:{}({})", r, atoms[k], env.join(","))
+            };
+            let bit = (wl2_fnv1a32(&s) % 4096) as usize;
+            out[bit / 64] |= 1u64 << (bit % 64);
+        }
+    }
+    out
+}
+
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
@@ -2424,6 +2525,7 @@ fn fuse_rank(
     let ibn = col("ibn"); // IBN fused 0.55*cos+0.45*ent, standalone
     let tree = col("tree"); // P2 tree-scorer: standalone ranked variant (Bit-2 cols)
     let hung = col("hung"); // P4 Hungarian assignment: standalone ranked variant
+    let jhung = col("jhung"); // N11 union-once S1-equals-hung; multi-spectra differ in mol path
     let motif = col("motif"); // P5 motif vocab: standalone ranked variant (Bit-4c wiring)
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
@@ -2613,6 +2715,7 @@ fn fuse_rank(
         ("selrank", &selrank),
         ("hung", hung),
         ("motif", motif),
+        ("jhung", jhung),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -4311,6 +4414,32 @@ mod engine_tests {
         let w = vec![1.0, 0.5, 0.25];
         assert!(approx(ent_row(&mz, &w, &mz, &w, 0.01), 1.0));
         assert_eq!(ent_row(&[], &[], &mz, &w, 0.01), 0.0);
+    }
+
+    #[test]
+    fn wl2_determinism_and_spot() {
+        // pins the N1 WL-2 bit layout (JS mirror
+        // scratch/logs/n1-wl2-jsmirror.json): CCO = exactly these 7 bits.
+        let a = wl2_bits_4096("CCO");
+        assert_eq!(a, wl2_bits_4096("CCO"));
+        for bit in [1040usize, 1610, 1780, 2217, 3146, 3218, 4054].iter() {
+            assert!(a[*bit / 64] & (1u64 << (*bit % 64)) != 0, "CCO missing bit {}", bit);
+        }
+        let mut n = 0u32;
+        for w in a.iter() {
+            n += w.count_ones();
+        }
+        assert_eq!(n, 7);
+        let z = wl2_bits_4096("");
+        assert!(z.iter().all(|w| *w == 0));
+        assert_ne!(a, wl2_bits_4096("CCN"));
+        let benz = wl2_bits_4096("c1ccccc1");
+        let mut nb = 0u32;
+        for w in benz.iter() {
+            nb += w.count_ones();
+        }
+        assert_eq!(nb, 12);
+        assert!(benz[1586 / 64] & (1u64 << (1586 % 64)) != 0);
     }
 
     #[test]
