@@ -5141,9 +5141,10 @@ mod engine_tests {
 
     #[test]
     fn variants_include_nrrf() {
-        assert_eq!(VARIANTS.len(), 36);
+        assert_eq!(VARIANTS.len(), 37);
         assert!(VARIANTS.contains(&"jhung"));
         assert!(VARIANTS.contains(&"np"));
+        assert!(VARIANTS.contains(&"hungce"));
         assert!(VARIANTS.contains(&"nrrf"));
         assert!(VARIANTS.contains(&"ibn"));
         assert!(VARIANTS.contains(&"tree"));
