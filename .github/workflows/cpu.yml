@@ -14,7 +14,7 @@ on:
         description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, gates, boardkeymap, pool-build, massbank-build]
+        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, train-iokr, gates, boardkeymap, pool-build, massbank-build]
       shard:
         description: "shard index"
         default: "0"
@@ -115,7 +115,7 @@ jobs:
             cargo-v3-${{ runner.os }}-
       - run: pip install -r requirements.txt
       - run: pip install -r requirements-train.txt
-        if: ${{ inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
+        if: ${{ inputs.task == 'train-iokr' || inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
       - run: mkdir -p data results
       - name: build rust engine
         run: |
@@ -152,7 +152,7 @@ jobs:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ ((inputs.task == 'validate' && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'predict') || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' }}
+        if: ${{ ((inputs.task == 'validate' && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'predict') || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'train-iokr' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' }}
         id: datacache
         uses: actions/cache@v6
         with:
@@ -160,7 +160,7 @@ jobs:
           key: casmi26-data-v1
       - name: download competition data
         id: datadl
-        if: ${{ ((inputs.task == 'validate' && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || (inputs.task == 'predict' && steps.datacache.outputs.cache-hit != 'true')) || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build') && steps.datacache.outputs.cache-hit != 'true') }}
+        if: ${{ ((inputs.task == 'validate' && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || (inputs.task == 'predict' && steps.datacache.outputs.cache-hit != 'true')) || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'train-iokr' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build') && steps.datacache.outputs.cache-hit != 'true') }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -326,6 +326,25 @@ jobs:
           git diff --cached --quiet || git commit -m "cpu train-lgbm weights $(date -u +%F)"
           git pull --rebase --autostash origin main
           git push
+      - name: train iokr-lite ridge (Phase N3, CPU numpy)
+        if: ${{ inputs.task == 'train-iokr' }}
+        timeout-minutes: 60
+        run: |
+          PYTHONPATH=src python scripts/train_iokr.py --train data/train.parquet --out results/train-iokr.json --model data/iokr_W.bin
+      - name: "upload iokr weights artifact (M471: artifact BEFORE git)"
+        if: ${{ inputs.task == 'train-iokr' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: iokr-weights-${{ github.run_id }}
+          path: data/iokr_W.bin
+          if-no-files-found: warn
+      - name: "upload iokr train metrics (always — verdict peels need rejects too)"
+        if: ${{ inputs.task == 'train-iokr' && always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: iokr-metrics-${{ github.run_id }}
+          path: results/train-iokr.json
+          if-no-files-found: warn
       - name: build boardkey exception map (one-off, RDKit tautomer canon)
         if: ${{ inputs.task == 'boardkeymap' }}
         timeout-minutes: 75
