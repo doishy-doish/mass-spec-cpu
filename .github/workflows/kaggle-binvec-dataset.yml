@@ -36,13 +36,7 @@ jobs:
           python -c "import os,json; open(os.path.expanduser('~/.kaggle.json'),'w').write(json.dumps({'username':os.environ['KAGGLE_USERNAME'],'key':os.environ['KAGGLE_KEY']}))"
           chmod 600 ~/.kaggle.json
           kaggle datasets list --user andralemisquitta 2>&1 | head -n 20 || true
-          if kaggle datasets create -p /tmp/binvec-ds 2>&1 | tee /tmp/ds-create.log; then
-            echo "CREATE-OK"
-          else
-            echo "CREATE failed, trying version"
-            cat /tmp/ds-create.log || true
-            kaggle datasets version -p /tmp/binvec-ds -m "binvec rebuild" 2>&1 | tee /tmp/ds-version.log
-            echo "VERSION done"
-          fi
+          kaggle datasets version -p /tmp/binvec-ds -m "binvec rebuild engine-v2" 2>&1 | tee /tmp/ds-version.log
+          echo "VERSION done"
           kaggle datasets status andralemisquitta/casmi26-binvec 2>&1 || true
           kaggle datasets files andralemisquitta/casmi26-binvec 2>&1 || true
