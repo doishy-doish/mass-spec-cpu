@@ -90,17 +90,54 @@ def parse_cell(cell: str) -> list:
 
 
 def validate_submission(rows: list) -> list:
-    """rows: list of (molecule_id, smiles_cell). Returns violation strings."""
+    """rows: list of (molecule_id, smiles_cell). Returns violation strings.
+
+    V6-hardened (2026-12-14): mirrors official metric/casmi-mean-reciprocal-rank
+    score() validation (missing columns, empty file, NaN in required cols, dup
+    molecule_id, 0 guesses, >25 guesses) plus validator-strict extras (empty
+    tokens from trailing ';'/';;', dup candidates in-row, pandas-NA-like tokens
+    as writer hygiene). Clean writer output returns [] as before; anything the
+    scorer or validator would reject returns non-empty. Sodium rule: emit
+    '[Na+]', never bare 'Na' (bare 'Na' is flagged NA-like by design, matching
+    the T11 JS gate).
+    """
+    NA_TOKENS = {"nan", "na", "n/a", "null", "none", "nat", "inf", "-inf"}
     errs, seen = [], set()
+    if not rows:
+        return ["file: empty (Submission is empty)"]
     for i, (mid, cell) in enumerate(rows):
-        if not mid or cell is None:
+        if mid is None or (isinstance(mid, str) and mid.strip() == ""):
             errs.append(f"row{i}: missing column")
+            continue
+        if not isinstance(mid, str):
+            errs.append(f"row{i}: NaN in required columns")
+            continue
+        if isinstance(mid, str) and mid.strip().lower() in NA_TOKENS:
+            errs.append(f"row{i}: NaN in required columns")
             continue
         if mid in seen:
             errs.append(f"row{i}: repeated {mid}")
         seen.add(mid)
-        if len(cell.split(";")) > 25:
-            errs.append(f"row{i}: >25 guesses")
+        if cell is None or isinstance(cell, float) or not isinstance(cell, str):
+            errs.append(f"row{i}: NaN in required columns")
+            continue
+        raw_toks = cell.split(";")
+        toks = [c.strip() for c in raw_toks]
+        n_empty = sum(1 for c in toks if c == "")
+        if n_empty:
+            errs.append(f"row{i}: {n_empty} empty tokens")
+        non_empty = [c for c in toks if c != ""]
+        if not non_empty:
+            errs.append(f"row{i}: No guesses for {mid}")
+            continue
+        if len(non_empty) > 25:
+            errs.append(f"row{i}: >25 guesses ({len(non_empty)})")
+        for c in non_empty:
+            if c.lower() in NA_TOKENS:
+                errs.append(f"row{i}: pandas-NA-like token {c!r}")
+                break
+        if len(set(non_empty)) != len(non_empty):
+            errs.append(f"row{i}: duplicate candidates in-row")
     return errs
 
 
