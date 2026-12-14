@@ -419,6 +419,32 @@ fn mass_score(qnm: Option<f64>, neutral: Option<f64>) -> f64 {
     }
 }
 
+/// N10 isotope-envelope veto (measure-only): M+1 intensity check.
+/// pred from formula counts (C*0.01108+N*0.00366+S*0.0076+O*0.00038+H*0.00015);
+/// obs = max weight of query peaks within 0.02 of prec+1.00335 (13C peak).
+/// Returns agreement in [0,1]: 1 when no observed isotope peak (no evidence),
+/// else 1-min(1,|pred-obs|/0.10). Vacuous (no formula) -> 1.0 (never demotes blind).
+fn iso_score(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str) -> f64 {
+    let counts = match formula_counts(smiles) {
+        Some(c) => c,
+        None => return 1.0,
+    };
+    let g = |el: &str| *counts.get(el).unwrap_or(&0) as f64;
+    let pred = g("C") * 0.01108 + g("N") * 0.00366 + g("S") * 0.0076 + g("O") * 0.00038 + g("H") * 0.00015;
+    let target = prec + 1.00335;
+    let mut obs = 0.0f64;
+    for (m, w) in qmz.iter().zip(qw.iter()) {
+        if (*m - target).abs() <= 0.02 && *w > obs {
+            obs = *w;
+        }
+    }
+    if !(obs > 0.0) {
+        return 1.0;
+    }
+    let obs_lin = obs * obs;
+    (1.0 - ((pred - obs_lin).abs() / 0.10).min(1.0)).max(0.0).min(1.0)
+}
+
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
@@ -3365,6 +3391,7 @@ fn sengine(params: EngineParams) {
                 // fp LIVE when weights are loaded (trained MLP), else zeros.
                 let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
                 let mut vcleav = Vec::with_capacity(cands.len());
+                let mut visco = Vec::with_capacity(cands.len());
                 let mut vtree = Vec::with_capacity(cands.len());
                 let mut vhung = Vec::with_capacity(cands.len());
                 let mut vmotif = Vec::with_capacity(cands.len());
@@ -3382,6 +3409,8 @@ fn sengine(params: EngineParams) {
                     };
                     let es = entropy_grade(vgate[ci], qent_exp);
                     vcleav.push(cs);
+            visco.push(iso_score(&qc.mz, &qc.w, qc.prec, smi));
+                    visco.push(iso_score(&qc.mz, &qc.w, qc.prec, smi));
                     vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
@@ -3393,6 +3422,7 @@ fn sengine(params: EngineParams) {
                     vlgbmc.push(lc);
                 }
                 cols.insert("cleav".to_string(), vcleav);
+                cols.insert("iso".to_string(), visco);
                 cols.insert("tree".to_string(), vtree);
                 cols.insert("hung".to_string(), vhung);
                 cols.insert("motif".to_string(), vmotif);
@@ -3825,6 +3855,7 @@ fn sengine(params: EngineParams) {
         let qkeep: &[u32] = fp_model.as_ref().map(|m| m.keep.as_slice()).unwrap_or(&[]);
         let (_qent_s, qent_exp) = query_entropy_info(&qc.w);
         let mut vcleav = Vec::with_capacity(cands.len());
+        let mut visco = Vec::with_capacity(cands.len());
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vhung = Vec::with_capacity(cands.len());
         let mut vmotif = Vec::with_capacity(cands.len());
@@ -3853,6 +3884,7 @@ fn sengine(params: EngineParams) {
             vlgbmc.push(lc);
         }
         cols.insert("cleav".to_string(), vcleav);
+        cols.insert("iso".to_string(), visco);
         cols.insert("tree".to_string(), vtree);
         cols.insert("hung".to_string(), vhung);
         cols.insert("motif".to_string(), vmotif);
