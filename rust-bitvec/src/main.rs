@@ -81,12 +81,13 @@ const TOP_K_OUT: usize = 25;
 /// names live again (key-exclusion in validation keeps them honest) + 6 new
 /// computed (S2 cleavage, quarantined fp, Q6 entw, 3x hand-set stumps) + 1
 /// cross-channel neural consensus (nrrf, E64 port). 25 total, append-only.
-const VARIANTS: [&str; 36] = [
+const VARIANTS: [&str; 37] = [
     "lib", "analog", "frag", "bin", "binw", "stein", "mass", "z", "rrf", "rrfb", "cascade", "router",
     "zw", "rrfw", "pure", "libce", "ent", "gate", "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc",
     "nrrf", "ibncos", "ibnent", "ibn", "tree", "selmax", "selrank", "hung", "motif", "lgbmr",
     "jhung",
     "np",
+    "hungce",
 ];
 
 fn mix(x: u64, salt: u64) -> u64 {
@@ -2104,6 +2105,77 @@ pub fn hung_channel_shift(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str, ashi
     hungarian_channel(qmz, qw, &all, 0.02)
 }
 
+/// N-CE hungce helpers (CE-conditioned hungarian assignment).
+/// CE-band agreement multiplier over the hungarian assignment channel.
+/// Unknown CE on either side -> 1.0: never demotes blind (same quarantine
+/// rule as fp/lgbm/np channels). Same R2 band -> 1.0; different -> 0.5.
+/// R2 bands (ce_band, 25/50 eV cuts) are the engine's existing regime split.
+
+/// First known library CE among a candidate's spectra (stable order).
+/// None = candidate has no CE metadata (pool rows, uncut shapes).
+fn cand_ce(specs: &[CSpectra]) -> Option<f64> {
+    specs.iter().filter_map(|s| s.ce).next()
+}
+
+fn ce_agree(qce: Option<f64>, sce: Option<f64>) -> f64 {
+    match (qce, sce) {
+        (Some(q), Some(s)) => {
+            if ce_band(q) == ce_band(s) {
+                1.0
+            } else {
+                0.5
+            }
+        }
+        _ => 1.0,
+    }
+}
+
+/// CE-conditioned hungarian: hung assignment x band agreement.
+/// qce unknown or candidate CE unknown -> identical to hung (multiplier 1.0).
+/// Single-variable instrument duel vs hung: same assignment, CE gate only.
+fn hungce_channel_shift(
+    qmz: &[f64],
+    qw: &[f64],
+    prec: f64,
+    smiles: &str,
+    ashift: Option<f64>,
+    qce: Option<f64>,
+    sce: Option<f64>,
+) -> f64 {
+    hung_channel_shift(qmz, qw, prec, smiles, ashift) * ce_agree(qce, sce)
+}
+
+#[cfg(test)]
+mod ce_hungce_tests {
+    use super::*;
+
+    #[test]
+    fn agree_never_demotes_blind() {
+        assert_eq!(ce_agree(None, None), 1.0);
+        assert_eq!(ce_agree(Some(30.0), None), 1.0);
+        assert_eq!(ce_agree(None, Some(30.0)), 1.0);
+    }
+
+    #[test]
+    fn agree_band_edges_mirror_ce_band() {
+        assert_eq!(ce_agree(Some(20.0), Some(20.0)), 1.0);
+        assert_eq!(ce_agree(Some(40.0), Some(45.0)), 1.0);
+        assert_eq!(ce_agree(Some(60.0), Some(70.0)), 1.0);
+        assert_eq!(ce_agree(Some(20.0), Some(40.0)), 0.5);
+        assert_eq!(ce_agree(Some(25.0), Some(25.1)), 0.5);
+        assert_eq!(ce_agree(Some(60.0), Some(20.0)), 0.5);
+    }
+
+    #[test]
+    fn hungce_identity_when_blind() {
+        let qmz = [100.0, 200.0];
+        let qw = [1.0, 0.5];
+        let a = hung_channel_shift(&qmz, &qw, 201.0, "CCO", None);
+        let b = hungce_channel_shift(&qmz, &qw, 201.0, "CCO", None, None, None);
+        assert!((a - b).abs() < 1e-12);
+    }
+}
+
 /// P5 motif channel (Bit-4c vocab wired): SIRIUS-lite math over the MOTIF
 /// query subset (diag-nominal peaks + loss-gap pairs) vs cleavage frags ∪
 /// {prec − known loss}. Same evidence family as tree/hung, different math
@@ -2554,6 +2626,7 @@ fn fuse_rank(
     let hung = col("hung"); // P4 Hungarian assignment: standalone ranked variant
     let jhung = col("jhung"); // N11 union-once S1-equals-hung; multi-spectra differ in mol path
     let np = col("np"); // N2 NP-likeness: mean log-odds over WL-2 bits (0.0 quarantined)
+    let hungce = col("hungce"); // N-CE: hung x CE-band agreement (blind-safe 1.0)
     let motif = col("motif"); // P5 motif vocab: standalone ranked variant (Bit-4c wiring)
     let entw = col("entw"); // Q6 entropy-weighted gate, computed
     let lgbma = col("lgbma"); // hand-set stumps (NOT LightGBM), fp-free
@@ -2745,6 +2818,7 @@ fn fuse_rank(
         ("motif", motif),
         ("jhung", jhung),
         ("np", np),
+        ("hungce", hungce),
     ];
     // ORACLE: truth index once (scans are O(n); n is ~1500, trivial).
     let oracle_idx: Option<usize> =
@@ -3571,6 +3645,7 @@ fn sengine(params: EngineParams) {
                 let mut visco = Vec::with_capacity(cands.len());
                 let mut vtree = Vec::with_capacity(cands.len());
                 let mut vhung = Vec::with_capacity(cands.len());
+                let mut vhungce = Vec::with_capacity(cands.len());
                 let mut vnp = Vec::with_capacity(cands.len());
                 let mut vmotif = Vec::with_capacity(cands.len());
                 let mut vfp = Vec::with_capacity(cands.len());
@@ -3590,6 +3665,7 @@ fn sengine(params: EngineParams) {
                     visco.push(iso_score(&qc.mz, &qc.w, qc.prec, smi));
                     vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+                    vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
                     vnp.push(np_score_smi(smi, np_w.as_ref()));
                     vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
                     vfp.push(fs);
@@ -3603,6 +3679,7 @@ fn sengine(params: EngineParams) {
                 cols.insert("iso".to_string(), visco);
                 cols.insert("tree".to_string(), vtree);
                 cols.insert("hung".to_string(), vhung);
+                cols.insert("hungce".to_string(), vhungce);
                 cols.insert("np".to_string(), vnp);
                 cols.insert("motif".to_string(), vmotif);
                 cols.insert("fp".to_string(), vfp);
@@ -3721,6 +3798,22 @@ fn sengine(params: EngineParams) {
                 for cols in per_spec.iter_mut() {
                     cols.insert("np".to_string(), vnp.clone());
                 }
+            // N-CE hungce: hung x CE-band agreement, per (spectrum, candidate).
+            // Spectrum-dependent (unlike np): values differ per per_spec entry.
+            // Reuses the entry's already-computed hung (no rescoring); unknown
+            // CE either side -> 1.0 multiplier (entry identical to hung).
+            {
+                for (si, cols) in per_spec.iter_mut().enumerate() {
+                    let qce: Option<f64> = qs.get(si).and_then(|q| q.ce);
+                    let vh: Vec<f64> = cols.get("hung").cloned().unwrap_or_default();
+                    let mut vhungce = Vec::with_capacity(cands.len());
+                    for (ci, c) in cands.iter().enumerate() {
+                        let h: f64 = vh.get(ci).copied().unwrap_or(0.0);
+                        vhungce.push(h * ce_agree(qce, cand_ce(&c.specs)));
+                    }
+                    cols.insert("hungce".to_string(), vhungce);
+                }
+            }
             }
             let keys: Vec<String> = cands.iter().map(|c| c.key.clone()).collect();
             let mut ranked = fuse_molecule_rrf(&per_spec, &keys, fp_live);
@@ -4071,6 +4164,7 @@ fn sengine(params: EngineParams) {
         let mut visco = Vec::with_capacity(cands.len());
         let mut vtree: Vec<f64> = Vec::with_capacity(cands.len());
         let mut vhung = Vec::with_capacity(cands.len());
+        let mut vhungce = Vec::with_capacity(cands.len());
         let mut vnp = Vec::with_capacity(cands.len());
         let mut vmotif = Vec::with_capacity(cands.len());
         let mut vfp = Vec::with_capacity(cands.len());
@@ -4089,6 +4183,7 @@ fn sengine(params: EngineParams) {
             vcleav.push(cs);
             vtree.push(tree_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vhung.push(hung_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
+            vhungce.push(hungce_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift, qc.ce, cand_ce(&c.specs)));
             vnp.push(np_score_smi(smi, np_w.as_ref()));
             vmotif.push(motif_channel_shift(&qc.mz, &qc.w, qc.prec, smi, ashift));
             vfp.push(fs);
@@ -4103,6 +4198,7 @@ fn sengine(params: EngineParams) {
         cols.insert("tree".to_string(), vtree);
         cols.insert("jhung".to_string(), vhung.clone());
         cols.insert("hung".to_string(), vhung);
+        cols.insert("hungce".to_string(), vhungce);
         cols.insert("np".to_string(), vnp);
         cols.insert("motif".to_string(), vmotif);
         cols.insert("fp".to_string(), vfp);
