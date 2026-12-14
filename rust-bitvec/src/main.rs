@@ -1940,11 +1940,7 @@ pub fn hung_channel_shift(qmz: &[f64], qw: &[f64], prec: f64, smiles: &str, ashi
     if all.is_empty() {
         return 0.0;
     }
-    // N10E veto effect (2026-12-14): isotope-envelope agreement gate on hung.
-    // iso_score is vacuous-pass (1.0 when no formula/isotope evidence), so this
-    // never demotes blind; it only demotes when M+1 evidence disagrees.
-    let h = hungarian_channel(qmz, qw, &all, 0.02);
-    h * iso_score(qmz, qw, prec, smiles)
+    hungarian_channel(qmz, qw, &all, 0.02)
 }
 
 /// P5 motif channel (Bit-4c vocab wired): SIRIUS-lite math over the MOTIF
