@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/c-preload/parity.py", line 10, in <module>
+    from mscpu import run as R
+  File "/home/runner/work/mass-spec-cpu/mass-spec-cpu/src/mscpu/run.py", line 24, in <module>
+    import numpy as np
+ModuleNotFoundError: No module named 'numpy'
