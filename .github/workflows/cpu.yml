@@ -11,10 +11,10 @@ on:
         description: "queries"
         default: "200"
       task:
-        description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), or gates (checks-only: build+test, no data, no run)"
+        description: "validate, predict, slimbuild (one-time store), bundle (one kernel zip), train-fp (Phase 1 MLP train), build-np (Phase N2 NP tables), or gates (checks-only: build+test, no data, no run)"
         default: "validate"
         type: choice
-        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, train-iokr, gates, boardkeymap, pool-build, massbank-build]
+        options: [validate, predict, slimbuild, bundle, train-fp, train-lgbm, train-iokr, build-np, gates, boardkeymap, pool-build, massbank-build]
       shard:
         description: "shard index"
         default: "0"
@@ -115,7 +115,7 @@ jobs:
             cargo-v3-${{ runner.os }}-
       - run: pip install -r requirements.txt
       - run: pip install -r requirements-train.txt
-        if: ${{ inputs.task == 'train-iokr' || inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
+        if: ${{ inputs.task == 'train-iokr' || inputs.task == 'build-np' || inputs.task == 'train-lgbm' || inputs.task == 'gates' || inputs.task == 'slimbuild' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' || (inputs.task == 'validate' && (inputs.arm == 't2' || contains(inputs.suffix, 'oracle') || contains(inputs.suffix, 'noslim'))) }}
       - run: mkdir -p data results
       - name: build rust engine
         run: |
@@ -152,7 +152,7 @@ jobs:
           path: data/slim
           key: slim-store-v1
       - name: restore data cache
-        if: ${{ ((inputs.task == 'validate' && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'predict') || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'train-iokr' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' }}
+        if: ${{ ((inputs.task == 'validate' && (steps.slimcache.outputs.cache-hit != 'true' || contains(inputs.suffix, 'noslim'))) || inputs.task == 'predict') || inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'train-iokr' || inputs.task == 'build-np' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build' }}
         id: datacache
         uses: actions/cache@v6
         with:
@@ -160,7 +160,7 @@ jobs:
           key: casmi26-data-v1
       - name: download competition data
         id: datadl
-        if: ${{ ((inputs.task == 'validate' && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || (inputs.task == 'predict' && steps.datacache.outputs.cache-hit != 'true')) || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'train-iokr' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build') && steps.datacache.outputs.cache-hit != 'true') }}
+        if: ${{ ((inputs.task == 'validate' && steps.datacache.outputs.cache-hit != 'true' && steps.slimcache.outputs.cache-hit != 'true') || (inputs.task == 'predict' && steps.datacache.outputs.cache-hit != 'true')) || ((inputs.task == 'train-fp' || inputs.task == 'train-lgbm' || inputs.task == 'train-iokr' || inputs.task == 'build-np' || inputs.task == 'boardkeymap' || inputs.task == 'massbank-build') && steps.datacache.outputs.cache-hit != 'true') }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -344,6 +344,25 @@ jobs:
         with:
           name: iokr-metrics-${{ github.run_id }}
           path: results/train-iokr.json
+          if-no-files-found: warn
+      - name: build NP log-odds tables (Phase N2, CPU numpy)
+        if: ${{ inputs.task == 'build-np' }}
+        timeout-minutes: 30
+        run: |
+          PYTHONPATH=src python scripts/build_nptables.py --pool data/slim/pool_smiles.json --train data/train.parquet --out results/build-np.json --model data/np_W.bin
+      - name: "upload np weights artifact (M471: artifact BEFORE git)"
+        if: ${{ inputs.task == 'build-np' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: np-weights-${{ github.run_id }}
+          path: data/np_W.bin
+          if-no-files-found: warn
+      - name: "upload np build metrics (always)"
+        if: ${{ inputs.task == 'build-np' && always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: np-metrics-${{ github.run_id }}
+          path: results/build-np.json
           if-no-files-found: warn
       - name: build boardkey exception map (one-off, RDKit tautomer canon)
         if: ${{ inputs.task == 'boardkeymap' }}
