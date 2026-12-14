@@ -1,0 +1,2 @@
+GREEN
+results/class2-14-tbms14.json engine=rust n=25 mrr=0.0473 lib=0.0293 analog=0.2263 stein=0.0293 mass=0.0932 cleav=0.5647 fp=0.1155 entw=0.0691 lgbmb=0.5927 zw=0.0473 swap=0.120 pure=0.0423 libce=0.0512 ent=0.0293 gate=0.0691 tani_top1=0.2252 tani_best=0.5993 tani_med=0.4762 tani_hit08=0.4000 tani_shuf=0.2372 qhit_lib=1001000000000000101100000 qhit_z=1101000010000001101110001
