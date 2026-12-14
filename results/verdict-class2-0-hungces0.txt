@@ -1,0 +1,2 @@
+GREEN
+results/class2-0-hungces0.json engine=rust n=25 mrr=0.0573 lib=0.0277 analog=0.2481 stein=0.0277 mass=0.0949 cleav=0.4542 fp=0.1351 entw=0.0717 lgbmb=0.4920 zw=0.0573 swap=0.160 pure=0.0336 libce=0.0298 ent=0.0277 gate=0.0717 tani_top1=0.3122 tani_best=0.6920 tani_med=0.6842 tani_hit08=0.4000 tani_shuf=0.2600 qhit_lib=0000100000010000101000000 qhit_z=0010100001011010111000001
