@@ -32,7 +32,7 @@ from . import nh
 
 VARIANTS = ["z", "lib", "analog", "frag", "rrf", "cascade", "bin", "rrfb", "binw", "router", "stein", "mass", "zw", "rrfw", "pure", "libce", "ent", "gate",
             "ibncos", "ibnent", "ibn",
-            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf", "tree", "selmax", "selrank", "hung", "motif", "jhung", "np", "hungce"]
+            "cleav", "fp", "entw", "lgbma", "lgbmb", "lgbmc", "lgbmr", "nrrf", "tree", "selmax", "selrank", "hung", "motif", "jhung", "np", "hungce", "tbm"]
 
 # CONSENSUS (parallel poll, 2026-11-25, weighted 2026-12-02): weighted RRF
 # across the six orthogonal computed evidence axes. Scoring only â the pool
