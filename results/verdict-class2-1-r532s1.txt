@@ -1,0 +1,2 @@
+GREEN
+results/class2-1-r532s1.json engine=rust n=25 mrr=0.0472 lib=0.0149 analog=0.1619 stein=0.0149 mass=0.0597 cleav=0.3300 fp=0.1474 entw=0.0253 lgbmb=0.3888 zw=0.0472 swap=0.160 pure=0.0211 libce=0.0149 ent=0.0149 gate=0.0253 tani_top1=0.2699 tani_best=0.5279 tani_med=0.4156 tani_hit08=0.2400 tani_shuf=0.2385 qhit_lib=0010000000110010000000000 qhit_z=0010000110110010000000000
