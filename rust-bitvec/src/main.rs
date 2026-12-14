@@ -4438,7 +4438,7 @@ mod engine_tests {
         for w in benz.iter() {
             nb += w.count_ones();
         }
-        assert_eq!(nb, 12);
+        assert_eq!(nb, 6); // benzene chain: R0:C + 2xR1 + 3xR2 = 6 unique
         assert!(benz[1586 / 64] & (1u64 << (1586 % 64)) != 0);
     }
 
