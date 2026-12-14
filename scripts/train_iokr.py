@@ -107,41 +107,51 @@ def main():
 
     cols = ["inchikey14", "normalized_smiles", "precursor_mz",
             "ms2_mzs", "ms2_normalized_intensities"]
-    tab = pq.read_table(a.train, columns=cols)
-    n_all = tab.num_rows
-    keys = tab.column("inchikey14").to_pylist()
-    smis = tab.column("normalized_smiles").to_pylist()
-    prec = tab.column("precursor_mz").to_pylist()
-    mzs_c = tab.column("ms2_mzs").to_pylist()
-    int_c = tab.column("ms2_normalized_intensities").to_pylist()
+    pf = pq.ParquetFile(a.train)
+    n_all = pf.metadata.num_rows
+    # pass 1: keys only (cheap strings) for IK14-disjoint holdout split
+    keys_all = []
+    for batch in pf.iter_batches(batch_size=65536, columns=["inchikey14"]):
+        keys_all.extend(batch.column("inchikey14").to_pylist())
 
     rng = np.random.default_rng(a.seed)
-    ukeys = sorted(set(keys))
+    ukeys = sorted(set(keys_all))
     n_hold = max(1, int(len(ukeys) * a.holdout_keys))
     hold_keys = set(rng.choice(ukeys, size=n_hold, replace=False).tolist())
-    tr_idx = [i for i, k in enumerate(keys) if k not in hold_keys]
-    ho_idx = [i for i, k in enumerate(keys) if k in hold_keys]
-    if len(tr_idx) > a.n:
-        tr_idx = sorted(rng.choice(tr_idx, size=a.n, replace=False).tolist())
-    ho_idx = sorted(rng.choice(ho_idx, size=min(len(ho_idx), 4000),
-                               replace=False).tolist())
+    del keys_all
+    # pass 2: stream rows; bounded memory (batch 8192). Train rows capped to
+    # --n by deterministic stride; holdout capped to 4000.
+    tr_rows = []   # list of (x_bits, smi)
+    ho_rows = []
+    nskip = 0
+    for batch in pf.iter_batches(batch_size=8192, columns=cols):
+        d = batch.to_pydict()
+        for k, smi, pr, mz, it in zip(d["inchikey14"], d["normalized_smiles"],
+                                      d["precursor_mz"], d["ms2_mzs"],
+                                      d["ms2_normalized_intensities"]):
+            try:
+                bs = clean_bits(mz, it, pr, qpeak=a.qpeak, qloss=a.qloss)
+            except Exception:
+                bs = []
+            if not bs or not smi:
+                nskip += 1
+                continue
+            if k in hold_keys:
+                if len(ho_rows) < 4000:
+                    ho_rows.append((bs, smi))
+            else:
+                tr_rows.append((bs, smi))
+    if len(tr_rows) > a.n:
+        idx = sorted(rng.choice(len(tr_rows), size=a.n, replace=False).tolist())
+        tr_rows = [tr_rows[i] for i in idx]
 
-    def featurize(idxs, is_train):
-        nrows = len(idxs)
+    def featurize(rows):
+        nrows = len(rows)
         X = np.zeros((nrows, NBITS), dtype=np.float32)
         Y = np.zeros((nrows, NBITS), dtype=np.float32)
         nskip = 0
-        for r, i in enumerate(idxs):
+        for r, (bs, smi) in enumerate(rows):
             try:
-                smi = smis[i]
-                if not smi:
-                    nskip += 1
-                    continue
-                bs = clean_bits(mzs_c[i], int_c[i], prec[i],
-                                qpeak=a.qpeak, qloss=a.qloss)
-                if not bs:
-                    nskip += 1
-                    continue
                 X[r, bs] = 1.0
                 for b in wl2_ids(smi):
                     Y[r, b % NBITS] = 1.0
@@ -149,8 +159,11 @@ def main():
                 nskip += 1
         return X, Y, nskip
 
-    Xtr, Ytr, sk_tr = featurize(tr_idx, True)
-    Xho, Yho, sk_ho = featurize(ho_idx, False)
+    Xtr, Ytr, sk0 = featurize(tr_rows)
+    sk_tr = nskip + sk0
+    Xho, Yho, sk1 = featurize(ho_rows)
+    sk_ho = sk1
+    del tr_rows, ho_rows
     dens = float(Yho.sum() / Yho.size) if Yho.size else 0.0
 
     def topk_f1(Yt, Yh, K=100):
@@ -184,7 +197,7 @@ def main():
         f1, pk, rk = topk_f1(Yho, Yh)
         if best is None or f1 > best[0]:
             best = (f1, pk, rk, lam, W)
-    met = {"n_all": n_all, "n_train": len(tr_idx), "n_hold": len(ho_idx),
+    met = {"n_all": n_all, "n_train": Xtr.shape[0], "n_hold": Xho.shape[0],
            "skip_tr": sk_tr, "skip_ho": sk_ho, "density": dens,
            "chance_f1": 0.0, "accept": False}
     if best is not None:
