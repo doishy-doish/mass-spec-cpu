@@ -22,7 +22,7 @@ def test_aggregate_rrf_single_equals_order_and_fuses():
 
 
 def test_submission_format_ok():
-    rows = [["m_1", ";".join(["CCO"] * 25)], ["m_2", "CCC;CC"]]
+    rows = [["m_1", ";".join(["SMI%02d" % i for i in range(25)])], ["m_2", "CCC;CC"]]
     assert validate_submission(rows) == [], "valid rows flagged: %r" % (validate_submission(rows),)
 
 
